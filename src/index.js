@@ -58,6 +58,8 @@ app.use("/api/orders", orderRoutes);
 app.use("/api/dashboard/summary", protect, dashboardSummary);
 app.use("/api/workers", workerRoutes);
 app.use("/api/worker-registry", require("./routes/workerRegistry.routes"));
+app.use("/api/site", require("./routes/site.routes"));
+app.use("/api/spenders", require("./routes/spender.routes"));
 
 // Telegram webhook (dipanggil Telegram saat tombol TAKE/DROP ditekan)
 let telegramBot = null;
