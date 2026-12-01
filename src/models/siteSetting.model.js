@@ -1,6 +1,54 @@
 const mongoose = require("mongoose");
 const baseSchemaOptions = require("../config/schemaOptions");
 
+const LINK_TYPES = ["link", "pricelist", "wa"];
+const SOCIAL_PLATFORMS = [
+  "instagram",
+  "tiktok",
+  "youtube",
+  "whatsapp",
+  "telegram",
+  "facebook",
+];
+
+// Satu tombol di halaman link (mirip Linktree).
+// type "link"      : url = alamat tujuan
+// type "pricelist" : otomatis ke halaman list harga season aktif (url diabaikan)
+// type "wa"        : url = isi pesan WhatsApp, nomor diambil dari waNumber
+const linkSchema = new mongoose.Schema(
+  {
+    label: { type: String, required: true, trim: true, maxlength: 60 },
+    type: { type: String, enum: LINK_TYPES, default: "link" },
+    url: { type: String, trim: true, maxlength: 500, default: "" },
+    subtext: { type: String, trim: true, maxlength: 120, default: "" },
+    isVisible: { type: Boolean, default: true },
+  },
+  { _id: false },
+);
+
+// Satu kartu di halaman Joki Rising (sub menu list harga).
+// icon: kunci gambar piala di frontend (public/assets/rising/<icon>.webp)
+// price 0 = tampil "Belum tersedia"
+const RISING_ICONS = ["merah", "emas", "ungu", "biru", "hijau", "coklat"];
+const risingTierSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 40 },
+    price: { type: Number, default: 0, min: 0 },
+    icon: { type: String, enum: RISING_ICONS, default: "merah" },
+    isVisible: { type: Boolean, default: true },
+  },
+  { _id: false },
+);
+
+// Ikon sosmed kecil di bawah bio.
+const socialIconSchema = new mongoose.Schema(
+  {
+    platform: { type: String, enum: SOCIAL_PLATFORMS, required: true },
+    url: { type: String, trim: true, maxlength: 500, default: "" },
+  },
+  { _id: false },
+);
+
 // Satu dokumen saja (singleton): teks & pengaturan halaman publik yang bisa
 // diedit owner dari dashboard tanpa ubah kode.
 const siteSettingSchema = new mongoose.Schema(
@@ -22,6 +70,53 @@ const siteSettingSchema = new mongoose.Schema(
       trim: true,
       maxlength: [60, "Judul maksimal 60 karakter."],
       default: "TOP SPENDER",
+    },
+    // â”€â”€ Halaman link (jokicalm.store) â”€â”€
+    profileName: {
+      type: String,
+      trim: true,
+      maxlength: [40, "Nama profil maksimal 40 karakter."],
+      default: "JOKICALM",
+    },
+    profileBio: {
+      type: String,
+      trim: true,
+      maxlength: [300, "Bio maksimal 300 karakter."],
+      default: "",
+    },
+    avatar: { type: String, default: null },
+    socialIcons: { type: [socialIconSchema], default: [] },
+    links: {
+      type: [linkSchema],
+      default: () => [
+        { label: "LIST HARGA", type: "pricelist", url: "", subtext: "", isVisible: true },
+        {
+          label: "JOKI RISING STAR",
+          type: "wa",
+          url: "mau joko rising star dong",
+          subtext: "",
+          isVisible: true,
+        },
+        {
+          label: "JOKI GENDONG",
+          type: "wa",
+          url: "mau jokgen dong",
+          subtext: "",
+          isVisible: true,
+        },
+      ],
+    },
+    // ── Halaman Joki Rising (sub menu list harga) ──
+    risingTiers: {
+      type: [risingTierSchema],
+      default: () => [
+        { name: "REGIONAL", price: 0, icon: "merah", isVisible: true },
+        { name: "SUBREGIONAL", price: 0, icon: "emas", isVisible: true },
+        { name: "PROVINSI", price: 0, icon: "ungu", isVisible: true },
+        { name: "KOTA", price: 0, icon: "biru", isVisible: true },
+        { name: "HIJAU", price: 0, icon: "hijau", isVisible: true },
+        { name: "COKLAT", price: 0, icon: "coklat", isVisible: true },
+      ],
     },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,

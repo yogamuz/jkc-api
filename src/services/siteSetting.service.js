@@ -1,11 +1,83 @@
 const SiteSetting = require("../models/siteSetting.model");
+const cloudinary = require("../config/cloudinary");
 const { logAction } = require("./auditLog.service");
+
+const LINK_TYPES = ["link", "pricelist", "wa"];
+const SOCIAL_PLATFORMS = [
+  "instagram",
+  "tiktok",
+  "youtube",
+  "whatsapp",
+  "telegram",
+  "facebook",
+];
+const RISING_ICONS = ["merah", "emas", "ungu", "biru", "hijau", "coklat"];
+const MAX_RISING = 12;
+const MAX_LINKS = 20;
+const MAX_SOCIALS = 8;
 
 const fail = (message, statusCode) => {
   const e = new Error(message);
   e.statusCode = statusCode;
   return e;
 };
+
+// Hanya http(s). Tanpa skema dianggap https. Skema lain (javascript:, data:, dll) ditolak.
+const cleanUrl = (raw) => {
+  const v = String(raw || "").trim();
+  if (!v) return "";
+  if (/^https?:\/\//i.test(v)) return v.slice(0, 500);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(v)) return "";
+  return `https://${v}`.slice(0, 500);
+};
+
+const cleanLinks = (links) =>
+  (Array.isArray(links) ? links : [])
+    .slice(0, MAX_LINKS)
+    .map((l) => {
+      const type = LINK_TYPES.includes(l?.type) ? l.type : "link";
+      return {
+        label: String(l?.label || "").trim().slice(0, 60),
+        type,
+        url:
+          type === "link"
+            ? cleanUrl(l?.url)
+            : type === "wa"
+              ? String(l?.url || "").trim().slice(0, 200)
+              : "",
+        subtext: String(l?.subtext || "").trim().slice(0, 120),
+        isVisible: l?.isVisible !== false,
+      };
+    })
+    .filter((l) => l.label && (l.type !== "link" || l.url));
+
+const cleanRisingTiers = (items) =>
+  (Array.isArray(items) ? items : [])
+    .slice(0, MAX_RISING)
+    .map((t) => {
+      const price = Math.round(Number(t?.price));
+      return {
+        name: String(t?.name || "").trim().slice(0, 40),
+        price: Number.isFinite(price) && price > 0 ? price : 0,
+        icon: RISING_ICONS.includes(t?.icon) ? t.icon : "merah",
+        isVisible: t?.isVisible !== false,
+      };
+    })
+    .filter((t) => t.name);
+
+// WhatsApp boleh tanpa url (otomatis pakai nomor WA order)
+const cleanSocialIcons = (items) =>
+  (Array.isArray(items) ? items : [])
+    .slice(0, MAX_SOCIALS)
+    .map((s) => ({
+      platform: String(s?.platform || "").toLowerCase(),
+      url: cleanUrl(s?.url),
+    }))
+    .filter(
+      (s) =>
+        SOCIAL_PLATFORMS.includes(s.platform) &&
+        (s.url || s.platform === "whatsapp"),
+    );
 
 // Ambil dokumen setting; kalau belum ada dibuat dengan nilai default.
 const getSettings = async () => {
@@ -27,6 +99,65 @@ const updateSettings = async (body = {}, userId) => {
     }
     doc.waNumber = digits;
   }
+  if (body.profileName !== undefined) {
+    const name = String(body.profileName).trim();
+    if (!name) throw fail("Nama profil wajib diisi.", 400);
+    doc.profileName = name;
+  }
+  if (body.profileBio !== undefined) doc.profileBio = String(body.profileBio);
+  if (body.links !== undefined) doc.links = cleanLinks(body.links);
+  if (body.socialIcons !== undefined)
+    doc.socialIcons = cleanSocialIcons(body.socialIcons);
+  if (body.risingTiers !== undefined)
+    doc.risingTiers = cleanRisingTiers(body.risingTiers);
+  doc.updatedBy = userId;
+  await doc.save();
+
+  const after = doc.toJSON();
+  const changes = {
+    announcementText: { from: before.announcementText, to: doc.announcementText },
+    waNumber: { from: before.waNumber, to: doc.waNumber },
+    spenderTitle: { from: before.spenderTitle, to: doc.spenderTitle },
+  };
+  ["profileName", "profileBio", "links", "socialIcons", "risingTiers"].forEach((k) => {
+    if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) {
+      changes[k] = { from: before[k], to: after[k] };
+    }
+  });
+
+  await logAction({
+    action: "UPDATE",
+    entityType: "SiteSetting",
+    entityId: doc._id,
+    changes,
+    performedBy: userId,
+  });
+  return doc;
+};
+
+const destroyAvatar = async (url) => {
+  if (!url) return;
+  const filename = url.split("/").pop().split(".")[0];
+  await cloudinary.uploader.destroy(`jokicalm/site/${filename}`).catch(() => {});
+};
+
+const setAvatar = async (file, userId) => {
+  if (!file) throw fail("File gambar wajib diupload.", 400);
+  const doc = await getSettings();
+
+  const result = await new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: "jokicalm/site",
+        transformation: [{ width: 400, height: 400, crop: "fill", gravity: "face" }],
+      },
+      (error, r) => (error ? reject(error) : resolve(r)),
+    );
+    stream.end(file.buffer);
+  });
+
+  await destroyAvatar(doc.avatar);
+  doc.avatar = result.secure_url;
   doc.updatedBy = userId;
   await doc.save();
 
@@ -34,14 +165,10 @@ const updateSettings = async (body = {}, userId) => {
     action: "UPDATE",
     entityType: "SiteSetting",
     entityId: doc._id,
-    changes: {
-      announcementText: { from: before.announcementText, to: doc.announcementText },
-      waNumber: { from: before.waNumber, to: doc.waNumber },
-      spenderTitle: { from: before.spenderTitle, to: doc.spenderTitle },
-    },
+    changes: { avatar: { from: null, to: "(diganti)" } },
     performedBy: userId,
   });
   return doc;
 };
 
-module.exports = { getSettings, updateSettings };
+module.exports = { getSettings, updateSettings, setAvatar };

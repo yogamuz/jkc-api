@@ -21,12 +21,21 @@ const getOne = async (req, res, next) => {
   }
 };
 
-// GET /api/seasons/public/rates  (TANPA auth — untuk halaman harga customer)
+// GET /api/seasons/public/rates?season=S42  (TANPA auth — untuk halaman harga customer)
+// Tanpa query "season" = season aktif.
 const getPublicRates = async (req, res, next) => {
   try {
-    const data = await seasonService.getPublicActiveRates();
+    const seasonName =
+      typeof req.query.season === "string" && req.query.season.trim()
+        ? req.query.season.trim()
+        : null;
+    const data = await seasonService.getPublicActiveRates(seasonName);
     if (!data)
-      return res.status(404).json({ message: "Belum ada season aktif." });
+      return res.status(404).json({
+        message: seasonName
+          ? "Season tidak ditemukan."
+          : "Belum ada season aktif.",
+      });
     res.json({ data });
   } catch (err) {
     next(err);

@@ -128,14 +128,30 @@ const getActiveRates = (season) => {
 };
 
 /**
- * Ambil rate aktif untuk ditampilkan ke publik (customer)
- * Hanya kirim data tier rates dari season yang isActive,
- * TANPA adminFee, worker data, atau rate history lama (data sensitif)
+ * Nama season aktif terbaru (dipakai halaman link untuk tombol "List Harga")
  */
-const getPublicActiveRates = async () => {
+const getActiveSeasonName = async () => {
   const season = await Season.findOne({ isActive: true })
     .sort({ createdAt: -1 })
-    .select("name label rateHistory");
+    .select("name");
+  return season ? season.name : null;
+};
+
+/**
+ * Ambil rate untuk ditampilkan ke publik (customer)
+ * - tanpa seasonName : season yang isActive terbaru
+ * - dengan seasonName: season dengan nama tsb (mis. "S42"), aktif atau tidak
+ * Hanya kirim data tier rates,
+ * TANPA adminFee, worker data, atau rate history lama (data sensitif)
+ */
+const getPublicActiveRates = async (seasonName = null) => {
+  const season = seasonName
+    ? await Season.findOne({
+        name: String(seasonName).trim().toUpperCase(),
+      }).select("name label rateHistory")
+    : await Season.findOne({ isActive: true })
+        .sort({ createdAt: -1 })
+        .select("name label rateHistory");
   if (!season) return null;
 
   const rates = getActiveRates(season);
@@ -263,6 +279,7 @@ module.exports = {
   updateRates,
   getRateByDate,
   getActiveRates,
+  getActiveSeasonName,
   getPublicActiveRates,
   calculateWorkerSalary,
   addColumn,
