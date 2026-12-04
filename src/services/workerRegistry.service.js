@@ -6,6 +6,7 @@ const Order = require("../models/order.model");
 const Season = require("../models/season.model");
 const orderService = require("./order.service");
 const { logAction } = require("./auditLog.service");
+const { PAGE_SIZE, getPageInfo } = require("../utils/pagination");
 
 // Tanpa I, L, O, 0, 1 supaya tidak salah baca/ketik
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -73,7 +74,14 @@ const inviteResult = (code, expiresAt, reused) => {
 };
 
 // ── CRUD (dipakai web, owner only) ───────────────────────────
-const listWorkers = async () => WorkerRegistry.find().sort({ name: 1 });
+const listWorkers = async (requestedPage) => {
+  const workers = WorkerRegistry.find().sort({ name: 1 });
+  if (requestedPage === undefined) return workers;
+  const total = await WorkerRegistry.countDocuments();
+  const { page, totalPages, offset } = getPageInfo(requestedPage, total);
+  const data = await workers.skip(offset).limit(PAGE_SIZE);
+  return { data, page, totalPages, offset };
+};
 
 const createWorker = async (name, performedBy = null) => {
   const clean = normalizeName(name);

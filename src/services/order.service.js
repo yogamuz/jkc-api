@@ -2,6 +2,7 @@ const Order = require("../models/order.model");
 const Season = require("../models/season.model");
 const { getRateByDate, calculateWorkerSalary } = require("./season.service");
 const { logAction, diffFields } = require("./auditLog.service");
+const { PAGE_SIZE, getPageInfo } = require("../utils/pagination");
 
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 
@@ -10,6 +11,7 @@ const parseBoundary = (val, endOfDay = false) =>
   /^\d{4}-\d{2}-\d{2}$/.test(val)
     ? new Date(`${val}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}+07:00`)
     : new Date(val);
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // ── Helper: hitung jobSalary, adminFeeTotal, dan salary total untuk 1 worker ──
 // adminFeePerId SELALU diambil dari Season (server-side), tidak pernah dari input client.
 const buildWorker = (w, rates, category, adminFeePerId) => {
@@ -96,6 +98,58 @@ const getOrdersBySeason = async (seasonId, filters = {}) => {
     .populate("createdBy", "avatar username")
     .populate("updatedBy", "avatar username")
     .sort({ date: -1 });
+};
+
+const getOrderPage = async (
+  seasonId, filters, { page, limit, focusOrderId, isOwner, includeSummary = true, anchor },
+) => {
+  const query = { seasonId: new Order.base.Types.ObjectId(seasonId) };
+  if (filters.status) query.status = filters.status;
+  if (filters.workerName) query["workers.name"] = { $regex: escapeRegex(filters.workerName) };
+  if (filters.customerName)
+    query.customerName = { $regex: escapeRegex(filters.customerName), $options: "i" };
+  if (filters.dateFrom || filters.dateTo) {
+    query.date = {};
+    if (filters.dateFrom) query.date.$gte = parseBoundary(filters.dateFrom);
+    if (filters.dateTo) query.date.$lte = parseBoundary(filters.dateTo, true);
+  }
+
+  const [summary, focus] = await Promise.all([
+    includeSummary || focusOrderId ? summarizeOrders(query, isOwner) : null,
+    focusOrderId
+      ? Order.findOne({ ...query, _id: focusOrderId }).select("date").lean()
+      : null,
+  ]);
+  if (focus) {
+    const preceding = await Order.countDocuments({
+      $and: [
+        query,
+        { $or: [
+          { date: { $gt: focus.date } },
+          { date: focus.date, _id: { $gt: focus._id } },
+        ] },
+      ],
+    });
+    page = Math.floor(preceding / limit) + 1;
+  }
+  if (summary)
+    page = Math.min(page, Math.max(1, Math.ceil(summary.totalOrder / limit)));
+  const sortDirection = anchor?.direction === "previous" ? 1 : -1;
+  const comparison = sortDirection === 1 ? "$gt" : "$lt";
+  const anchorDate = anchor ? new Date(anchor.date) : null;
+  const pageQuery = anchor ? {
+    ...query,
+    $or: [
+      { date: { [comparison]: anchorDate } },
+      { date: anchorDate, _id: { [comparison]: anchor.id } },
+    ],
+  } : query;
+  const ordersQuery = Order.find(pageQuery).sort({ date: sortDirection, _id: sortDirection });
+  if (!anchor) ordersQuery.skip((page - 1) * limit);
+  const orders = await ordersQuery.limit(limit)
+    .populate("createdBy", "avatar username")
+    .populate("updatedBy", "avatar username");
+  return { orders: sortDirection === 1 ? orders.reverse() : orders, page, summary };
 };
 
 /**
@@ -390,33 +444,87 @@ const deleteOrder = async (id, deletedBy = null) => {
  * Summary keuangan per season
  * Total omset, total gaji worker, profit bersih
  */
-const getSeasonSummary = async (seasonId) => {
+const summarizeOrders = async (query, isOwner = true) => {
   const result = await Order.aggregate([
     {
-      $match: { seasonId: new (require("mongoose").Types.ObjectId)(seasonId) },
+      $match: query,
     },
     {
       $group: {
         _id: null,
-        totalOmset: { $sum: "$price" },
         totalGajiWorker: { $sum: "$totalWorkerSalary" },
-        profitBersih: { $sum: "$profit" },
         totalOrder: { $count: {} },
+        ...(isOwner && {
+          totalOmset: { $sum: "$price" },
+          profitBersih: { $sum: "$profit" },
+        }),
       },
     },
   ]);
 
-  if (result.length === 0) {
-    return {
-      totalOmset: 0,
-      totalGajiWorker: 0,
-      profitBersih: 0,
-      totalOrder: 0,
-    };
-  }
+  const { totalOmset = 0, totalGajiWorker = 0, profitBersih = 0, totalOrder = 0 } =
+    result[0] || {};
+  return { totalGajiWorker, totalOrder, ...(isOwner && { totalOmset, profitBersih }) };
+};
+const getSeasonSummary = (seasonId) =>
+  summarizeOrders({ seasonId: new Order.base.Types.ObjectId(seasonId) });
 
-  const { totalOmset, totalGajiWorker, profitBersih, totalOrder } = result[0];
-  return { totalOmset, totalGajiWorker, profitBersih, totalOrder };
+const getOrderTrend = async (seasonId, timeZone) => {
+  const seasonFilter = seasonId === "ALL"
+    ? { $in: await Season.distinct("_id") }
+    : new Order.base.Types.ObjectId(seasonId);
+
+  return Order.aggregate([
+    { $match: { seasonId: seasonFilter, date: { $type: "date" } } },
+    { $group: {
+      _id: { $dateToString: { format: "%Y-%m-%d", date: "$date", timezone: timeZone } },
+      price: { $sum: "$price" },
+      profit: { $sum: "$profit" },
+      totalWorkerSalary: { $sum: "$totalWorkerSalary" },
+      count: { $sum: 1 },
+    } },
+    { $sort: { _id: 1 } },
+    { $project: { _id: 0, date: "$_id", price: 1, profit: 1, totalWorkerSalary: 1, count: 1 } },
+  ]);
+};
+
+const getSeasonAnalytics = async (seasonId, isOwner) => {
+  const byLabel = (field, fallback, sum = { $sum: 1 }) => [
+    { $group: { _id: { $ifNull: [{ $cond: [{ $eq: [field, ""] }, null, field] }, fallback] },
+      value: sum, count: { $sum: 1 } } },
+    { $sort: { value: -1, _id: 1 } },
+    { $project: { _id: 0, label: "$_id", value: 1, count: 1 } },
+  ];
+  const [result] = await Order.aggregate([
+    { $match: { seasonId: new Order.base.Types.ObjectId(seasonId) } },
+    { $facet: {
+      daily: [
+        { $match: { date: { $type: "date" } } },
+        { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } },
+          omset: { $sum: "$price" } } },
+        { $sort: { _id: 1 } },
+        { $project: { _id: 0, date: "$_id", omset: 1 } },
+      ],
+      byCategory: byLabel("$category", "LAINNYA", { $sum: "$price" }),
+      byPayment: byLabel("$payment", "LAINNYA"),
+      byStatus: byLabel("$status", "UNKNOWN"),
+      workerSummary: workerSalaryStages,
+      ...(isOwner && { summary: [
+        { $group: { _id: null, totalOrder: { $sum: 1 }, totalOmset: { $sum: "$price" },
+          totalGajiWorker: { $sum: "$totalWorkerSalary" }, profitBersih: { $sum: "$profit" } } },
+        { $project: { _id: 0 } },
+      ] }),
+    } },
+  ]);
+  const {
+    daily = [], byCategory = [], byPayment = [], byStatus = [], workerSummary = [], summary,
+  } = result || {};
+  return {
+    daily, byCategory, byPayment, byStatus, workerSummary,
+    ...(isOwner && { summary: summary?.[0] || {
+      totalOrder: 0, totalOmset: 0, totalGajiWorker: 0, profitBersih: 0,
+    } }),
+  };
 };
 
 /**
@@ -424,57 +532,58 @@ const getSeasonSummary = async (seasonId) => {
  * Berisi: total salary earned, total paid, total unpaid
  * (totalEarned sudah termasuk jobSalary + adminFeeTotal, karena pakai w.salary)
  */
-const getWorkerSalarySummary = async (seasonId) => {
-  const orders = await Order.find({ seasonId });
+const workerSalaryStages = [
+  { $unwind: "$workers" },
+  { $group: {
+    _id: "$workers.name",
+    totalEarned: { $sum: "$workers.salary" },
+    totalPaid: { $sum: { $cond: ["$workers.isPaid", "$workers.salary", 0] } },
+    totalUnpaid: { $sum: { $cond: ["$workers.isPaid", 0, "$workers.salary"] } },
+    orderCount: { $sum: 1 },
+  } },
+  { $sort: { totalEarned: -1, _id: 1 } },
+  { $project: { _id: 0, name: "$_id", totalEarned: 1, totalPaid: 1, totalUnpaid: 1, orderCount: 1 } },
+];
+const getWorkerSalarySummary = (seasonId) => Order.aggregate([
+  { $match: { seasonId: new Order.base.Types.ObjectId(seasonId) } },
+  ...workerSalaryStages,
+]);
 
-  const workerMap = {};
+let pendingDashboardSummary;
 
-  orders.forEach((order) => {
-    order.workers.forEach((w) => {
-      if (!workerMap[w.name]) {
-        workerMap[w.name] = {
-          name: w.name,
-          totalEarned: 0,
-          totalPaid: 0,
-          totalUnpaid: 0,
-          orderCount: 0,
-        };
-      }
-      workerMap[w.name].totalEarned += w.salary;
-      workerMap[w.name].orderCount += 1;
-      if (w.isPaid) {
-        workerMap[w.name].totalPaid += w.salary;
-      } else {
-        workerMap[w.name].totalUnpaid += w.salary;
-      }
+const getDashboardSummary = () => {
+  if (!pendingDashboardSummary) {
+    pendingDashboardSummary = loadDashboardSummary().finally(() => {
+      pendingDashboardSummary = undefined;
     });
-  });
-
-  return Object.values(workerMap).sort((a, b) => b.totalEarned - a.totalEarned);
+  }
+  return pendingDashboardSummary;
 };
 
-const getDashboardSummary = async () => {
-  const [orderStats, seasonCount, workerStats] = await Promise.all([
+const loadDashboardSummary = async () => {
+  const [results, seasonCount] = await Promise.all([
     Order.aggregate([
-      {
-        $group: {
-          _id: null,
-          totalOrder: { $count: {} },
-          totalOmset: { $sum: "$price" },
-          totalGaji: { $sum: "$totalWorkerSalary" },
-          totalProfit: { $sum: "$profit" },
-        },
-      },
+      { $facet: {
+        orderStats: [
+          { $group: {
+            _id: null,
+            totalOrder: { $count: {} },
+            totalOmset: { $sum: "$price" },
+            totalGaji: { $sum: "$totalWorkerSalary" },
+            totalProfit: { $sum: "$profit" },
+          } },
+        ],
+        workerStats: [
+          { $unwind: "$workers" },
+          { $group: { _id: "$workers.name" } },
+          { $count: "total" },
+        ],
+      } },
     ]),
-    require("../models/season.model").countDocuments(),
-    // ambil semua nama worker unik
-    Order.aggregate([
-      { $unwind: "$workers" },
-      { $group: { _id: "$workers.name" } },
-      { $count: "total" },
-    ]),
+    Season.countDocuments(),
   ]);
 
+  const { orderStats = [], workerStats = [] } = results[0] || {};
   const stats = orderStats[0] || {
     totalOrder: 0,
     totalOmset: 0,
@@ -496,14 +605,56 @@ const getDashboardSummary = async () => {
  * Rekap semua worker across ALL seasons atau per season
  * Berisi history order, total earned, unpaid, akun dikerjakan
  */
-const getWorkerDetail = async (workerName, seasonId = null) => {
+const getDetailPage = async (query, name, requestedPage, paidFilter, admin = false) => {
+  const paidField = admin ? "isAdminFeePaid" : "isPaid";
+  const salaryField = admin ? "adminFeeTotal" : "salary";
+  const worker = {
+    $arrayElemAt: [{ $filter: {
+      input: "$workers", as: "worker", cond: { $eq: ["$$worker.name", { $literal: name }] },
+    } }, 0],
+  };
+  const paid = (ref) => ({ $eq: [{ $ifNull: [`${ref}.${paidField}`, false] }, true] });
+  const matchesFilter = (ref) => paidFilter === "PAID" ? paid(ref)
+    : paidFilter === "UNPAID" ? { $not: [paid(ref)] } : true;
+  const isPaid = paid("$worker");
+  const [totals] = await Order.aggregate([
+    { $match: query },
+    { $project: { worker } },
+    { $group: {
+      _id: null,
+      totalOrders: { $sum: 1 },
+      totalEarned: { $sum: `$worker.${salaryField}` },
+      totalPaid: { $sum: { $cond: [isPaid, `$worker.${salaryField}`, 0] } },
+      totalUnpaid: { $sum: { $cond: [isPaid, 0, `$worker.${salaryField}`] } },
+      filteredCount: { $sum: { $cond: [matchesFilter("$worker"), 1, 0] } },
+      ...(admin && { totalIdInput: { $sum: { $size: { $ifNull: ["$worker.adminIds", []] } } } }),
+    } },
+  ]);
+  const { page, totalPages, offset } = getPageInfo(requestedPage, totals?.filteredCount ?? 0);
+  return {
+    page, totalPages, offset,
+    query: paidFilter === "ALL" ? query : {
+      ...query, $expr: { $let: { vars: { worker }, in: matchesFilter("$$worker") } },
+    },
+    totalOrders: totals?.totalOrders ?? 0,
+    totalEarned: totals?.totalEarned ?? 0,
+    totalPaid: totals?.totalPaid ?? 0,
+    totalUnpaid: totals?.totalUnpaid ?? 0,
+    totalIdInput: totals?.totalIdInput ?? 0,
+  };
+};
+
+const getWorkerDetail = async (workerName, seasonId = null, options) => {
   const query = { "workers.name": workerName.toUpperCase() };
   if (seasonId)
     query.seasonId = new (require("mongoose").Types.ObjectId)(seasonId);
 
-  const orders = await Order.find(query)
+  const pageInfo = options && await getDetailPage(query, workerName.toUpperCase(), options.page, options.paidFilter);
+  const orderQuery = Order.find(pageInfo?.query ?? query)
     .populate("seasonId", "name label")
-    .sort({ date: -1 });
+    .sort(pageInfo ? { date: -1, _id: -1 } : { date: -1 });
+  if (pageInfo) orderQuery.skip(pageInfo.offset).limit(PAGE_SIZE);
+  const orders = await orderQuery;
 
   let totalEarned = 0,
     totalPaid = 0,
@@ -576,10 +727,11 @@ const getWorkerDetail = async (workerName, seasonId = null) => {
 
   return {
     name: workerName.toUpperCase(),
-    totalEarned,
-    totalPaid,
-    totalUnpaid,
-    totalOrders: orders.length,
+    totalEarned: pageInfo?.totalEarned ?? totalEarned,
+    totalPaid: pageInfo?.totalPaid ?? totalPaid,
+    totalUnpaid: pageInfo?.totalUnpaid ?? totalUnpaid,
+    totalOrders: pageInfo?.totalOrders ?? orders.length,
+    ...(pageInfo && { page: pageInfo.page, totalPages: pageInfo.totalPages }),
     history,
   };
 };
@@ -701,7 +853,7 @@ const getAllAdmins = async (seasonId = null) => {
 /**
  * Detail history ID admin per worker (across order)
  */
-const getAdminDetail = async (adminName, seasonId = null) => {
+const getAdminDetail = async (adminName, seasonId = null, options) => {
   const query = {
     "workers.name": adminName.toUpperCase(),
     "workers.adminIds.0": { $exists: true },
@@ -709,9 +861,12 @@ const getAdminDetail = async (adminName, seasonId = null) => {
   if (seasonId)
     query.seasonId = new (require("mongoose").Types.ObjectId)(seasonId);
 
-  const orders = await Order.find(query)
+  const pageInfo = options && await getDetailPage(query, adminName.toUpperCase(), options.page, "ALL", true);
+  const orderQuery = Order.find(query)
     .populate("seasonId", "name label")
-    .sort({ createdAt: -1 });
+    .sort(pageInfo ? { createdAt: -1, _id: -1 } : { createdAt: -1 });
+  if (pageInfo) orderQuery.skip(pageInfo.offset).limit(PAGE_SIZE);
+  const orders = await orderQuery;
 
   let totalIdInput = 0,
     totalEarned = 0,
@@ -744,11 +899,12 @@ const getAdminDetail = async (adminName, seasonId = null) => {
 
   return {
     name: adminName.toUpperCase(),
-    totalIdInput,
-    totalEarned,
-    totalPaid,
-    totalUnpaid,
-    totalOrders: orders.length,
+    totalIdInput: pageInfo?.totalIdInput ?? totalIdInput,
+    totalEarned: pageInfo?.totalEarned ?? totalEarned,
+    totalPaid: pageInfo?.totalPaid ?? totalPaid,
+    totalUnpaid: pageInfo?.totalUnpaid ?? totalUnpaid,
+    totalOrders: pageInfo?.totalOrders ?? orders.length,
+    ...(pageInfo && { page: pageInfo.page, totalPages: pageInfo.totalPages }),
     history,
   };
 };
@@ -947,6 +1103,7 @@ const dropJob = async (orderId, messageId, telegramId, meta = {}) => {
 
 module.exports = {
   getOrdersBySeason,
+  getOrderPage,
   getOrderById,
   createOrder,
   updateOrder,
@@ -954,6 +1111,8 @@ module.exports = {
   markAdminFeePaid,
   deleteOrder,
   getSeasonSummary,
+  getOrderTrend,
+  getSeasonAnalytics,
   getWorkerSalarySummary,
   getWorkerDetail,
   getAllWorkers,

@@ -12,7 +12,9 @@ const checkId = (req, res) => {
 // GET /api/spenders
 const getAll = async (req, res, next) => {
   try {
-    res.json({ data: await spenders.listSpenders() });
+    const includeSuggestions = req.query.includeSuggestions === "true";
+    const result = await spenders.listSpenders(includeSuggestions);
+    res.json(includeSuggestions ? result : { data: result });
   } catch (err) {
     next(err);
   }

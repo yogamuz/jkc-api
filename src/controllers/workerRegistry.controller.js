@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const registry = require("../services/workerRegistry.service");
+const { readPage } = require("../utils/pagination");
 
 const checkId = (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
@@ -12,7 +13,9 @@ const checkId = (req, res) => {
 // GET /api/worker-registry
 const getAll = async (req, res, next) => {
   try {
-    res.json({ data: await registry.listWorkers() });
+    const page = req.query.page === undefined ? undefined : readPage(req.query.page);
+    const result = await registry.listWorkers(page);
+    res.json(page === undefined ? { data: result } : result);
   } catch (err) {
     next(err);
   }

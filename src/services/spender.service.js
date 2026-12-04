@@ -34,12 +34,15 @@ const getActiveSeasonId = async () => {
 
 // Total belanja per nama customer (case-insensitive) dalam satu season.
 // Hasil: Map<NAMA_UPPER, { total, orders }>
-const totalsByName = async (seasonId) => {
+const totalsByName = async (seasonId, names) => {
+  const normalizedName = { $toUpper: { $trim: { input: "$customerName" } } };
   const rows = await Order.aggregate([
-    { $match: { seasonId } },
+    { $match: { seasonId, ...(names && {
+      $expr: { $in: [normalizedName, { $literal: names }] },
+    }) } },
     {
       $group: {
-        _id: { $toUpper: { $trim: { input: "$customerName" } } },
+        _id: normalizedName,
         total: { $sum: "$price" },
         orders: { $sum: 1 },
       },
@@ -71,39 +74,50 @@ const withTotals = (profiles, totals) => {
 const loadProfiles = () => Spender.find().sort({ createdAt: 1 });
 
 // ── Owner: daftar profil + total season aktif + rank ─────────
-const listSpenders = async () => {
+const loadSpenderTotals = async () => {
   const seasonId = await getActiveSeasonId();
-  const profiles = await loadProfiles();
-  const totals = seasonId ? await totalsByName(seasonId) : new Map();
+  const [profiles, totals] = await Promise.all([
+    loadProfiles(),
+    seasonId ? totalsByName(seasonId) : new Map(),
+  ]);
+  return { profiles, totals };
+};
+
+const listSpenders = async (includeSuggestions = false) => {
+  const { profiles, totals } = await loadSpenderTotals();
   const rows = withTotals(profiles, totals).map(({ profile, total, orders }) => ({
     ...profile.toJSON(),
     total,
     orders,
   }));
   rows.sort((a, b) => b.total - a.total);
-  return rows;
+  return includeSuggestions ? { data: rows, suggestions: buildSuggestions(profiles, totals) } : rows;
 };
 
 // Saran nama customer dari order season aktif yang belum terhubung ke profil manapun
-const suggestNames = async () => {
-  const seasonId = await getActiveSeasonId();
-  if (!seasonId) return [];
-  const profiles = await loadProfiles();
+const buildSuggestions = (profiles, totals) => {
   const used = new Set(profiles.flatMap((p) => [norm(p.name), ...p.aliases.map(norm)]));
-  const totals = await totalsByName(seasonId);
   return [...totals.entries()]
     .filter(([name]) => name && !used.has(name))
     .sort((a, b) => b[1].total - a[1].total)
     .slice(0, 30)
     .map(([name, t]) => ({ name, total: t.total, orders: t.orders }));
 };
+const suggestNames = async () => {
+  const { profiles, totals } = await loadSpenderTotals();
+  return buildSuggestions(profiles, totals);
+};
 
 // ── Publik: top 3 yang ditampilkan ───────────────────────────
-const getPublicTopSpenders = async () => {
-  const seasonId = await getActiveSeasonId();
+const getPublicTopSpenders = async (seasonId = undefined) => {
+  if (seasonId === undefined) seasonId = await getActiveSeasonId();
   if (!seasonId) return [];
   const profiles = await loadProfiles();
-  const totals = await totalsByName(seasonId);
+  if (!profiles.some((profile) => profile.isVisible)) return [];
+  const names = [...new Set(profiles.flatMap((profile) =>
+    [profile.name, ...profile.aliases].map(norm).filter(Boolean),
+  ))];
+  const totals = await totalsByName(seasonId, names);
   return withTotals(profiles, totals)
     .filter(({ profile, total }) => profile.isVisible && total > 0)
     .sort((a, b) => b.total - a.total)

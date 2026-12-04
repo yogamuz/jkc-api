@@ -32,7 +32,7 @@ const protect = async (req, res, next) => {
 
     req.user = decoded;
     next();
-  } catch (err) {
+  } catch {
     // TokenExpiredError atau JsonWebTokenError
     return res
       .status(401)

@@ -130,10 +130,14 @@ const getActiveRates = (season) => {
 /**
  * Nama season aktif terbaru (dipakai halaman link untuk tombol "List Harga")
  */
-const getActiveSeasonName = async () => {
-  const season = await Season.findOne({ isActive: true })
+const getActiveSeasonIdentity = () =>
+  Season.findOne({ isActive: true })
     .sort({ createdAt: -1 })
-    .select("name");
+    .select("name")
+    .lean();
+
+const getActiveSeasonName = async () => {
+  const season = await getActiveSeasonIdentity();
   return season ? season.name : null;
 };
 
@@ -280,6 +284,7 @@ module.exports = {
   getRateByDate,
   getActiveRates,
   getActiveSeasonName,
+  getActiveSeasonIdentity,
   getPublicActiveRates,
   calculateWorkerSalary,
   addColumn,

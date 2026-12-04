@@ -1,4 +1,5 @@
 const auditLogService = require("../services/auditLog.service");
+const { readPage } = require("../utils/pagination");
 
 // GET /api/audit-logs?entityType=xxx&entityId=xxx&performedBy=xxx&dateFrom=xxx&dateTo=xxx
 const getAll = async (req, res, next) => {
@@ -9,10 +10,11 @@ const getAll = async (req, res, next) => {
       });
 
     const { entityType, entityId, performedBy, dateFrom, dateTo } = req.query;
+    const page = req.query.page === undefined ? undefined : readPage(req.query.page);
     const data = await auditLogService.getLogs({
       entityType, entityId, performedBy, dateFrom, dateTo,
-    });
-    res.json({ data });
+    }, page);
+    res.json(page === undefined ? { data } : data);
   } catch (err) {
     next(err);
   }

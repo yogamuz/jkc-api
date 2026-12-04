@@ -1,4 +1,5 @@
 const AuditLog = require("../models/auditlog.model");
+const { PAGE_SIZE, getPageInfo } = require("../utils/pagination");
 
 const diffFields = (before = {}, after = {}, fields = []) => {
   const changes = {};
@@ -18,7 +19,7 @@ const logAction = async ({ action, entityType, entityId, changes, performedBy })
   }
 };
 
-const getLogs = async (filters = {}) => {
+const getLogs = async (filters = {}, requestedPage) => {
   const query = {};
   if (filters.entityType) query.entityType = filters.entityType;
   if (filters.entityId) query.entityId = filters.entityId;
@@ -28,9 +29,14 @@ const getLogs = async (filters = {}) => {
     if (filters.dateFrom) query.createdAt.$gte = new Date(filters.dateFrom);
     if (filters.dateTo) query.createdAt.$lte = new Date(filters.dateTo);
   }
-  return AuditLog.find(query)
+  const logs = AuditLog.find(query)
     .populate("performedBy", "avatar username")
-    .sort({ createdAt: -1 });
+    .sort(requestedPage ? { createdAt: -1, _id: -1 } : { createdAt: -1 });
+  if (requestedPage === undefined) return logs;
+  const total = await AuditLog.countDocuments(query);
+  const { page, totalPages, offset } = getPageInfo(requestedPage, total);
+  const data = await logs.skip(offset).limit(PAGE_SIZE);
+  return { data, page, totalPages };
 };
 
 module.exports = { diffFields, logAction, getLogs };

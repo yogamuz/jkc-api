@@ -3,6 +3,9 @@ const {
   getAll,
   getOne,
   create,
+  createBatch,
+  seasonAnalytics,
+  orderTrend,
   update,
   remove,
   markPaid,
@@ -11,7 +14,7 @@ const {
   workerSummary,
   notifyTelegram,
 } = require("../controllers/order.controller");
-const { protect } = require("../middlewares/auth.middleware");
+const { protect, requireRole } = require("../middlewares/auth.middleware");
 
 const router = express.Router();
 
@@ -19,12 +22,15 @@ router.use(protect);
 
 // ── Summary (harus sebelum /:id supaya tidak konflik) ─────
 router.get("/summary", summary);
+router.get("/analytics", seasonAnalytics);
+router.get("/trend", requireRole("owner"), orderTrend);
 router.get("/workers/summary", workerSummary);
 
 // ── Order CRUD ────────────────────────────────────────────
 router.get("/", getAll);
 router.get("/:id", getOne);
 router.post("/", create);
+router.post("/batch", createBatch);
 router.patch("/:id", update);
 router.delete("/:id", remove);
 
