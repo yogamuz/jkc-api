@@ -165,6 +165,14 @@ const orderSchema = new mongoose.Schema(
       customSalary: { type: Number, default: null },
       salary: { type: Number, default: 0 },
     },
+    adminInputFee: {
+      type: new mongoose.Schema({
+        amount: { type: Number, required: true, min: 0 },
+        accountId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        paidAt: { type: Date, default: null },
+      }, { _id: false }),
+      default: undefined,
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

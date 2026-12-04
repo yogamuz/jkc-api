@@ -1,9 +1,9 @@
 const express = require("express");
 const { getAll } = require("../controllers/auditLog.controller");
-const { protect } = require("../middlewares/auth.middleware");
+const { protect, requireRole } = require("../middlewares/auth.middleware");
 
 const router = express.Router();
-router.use(protect);
+router.use(protect, requireRole("owner", "admin"));
 
 router.get("/", getAll);
 

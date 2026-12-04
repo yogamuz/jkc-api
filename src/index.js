@@ -1,5 +1,5 @@
 const { dashboardSummary } = require("./controllers/order.controller");
-const { protect } = require("./middlewares/auth.middleware");
+const { protect, requireRole } = require("./middlewares/auth.middleware");
 const { webhookCallback } = require("grammy");
 const { createBot } = require("./bot");
 
@@ -55,7 +55,7 @@ app.use("/api/seasons", seasonRoutes);
 app.use("/api/audit-logs", auditLogRoutes);
 app.use("/api/admins", adminRoutes);
 app.use("/api/orders", orderRoutes);
-app.use("/api/dashboard/summary", protect, dashboardSummary);
+app.use("/api/dashboard/summary", protect, requireRole("owner", "admin"), dashboardSummary);
 app.use("/api/workers", workerRoutes);
 app.use("/api/worker-registry", require("./routes/workerRegistry.routes"));
 app.use("/api/site", require("./routes/site.routes"));

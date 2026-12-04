@@ -243,6 +243,9 @@ const createOrder = async (data) => {
     profit,
     extraFields,
     rateSnapshot: rates ? { ...rates, adminFeePerId } : { adminFeePerId },
+    ...((data.feeAdminId || (data.trackAdminInput && data.createdBy)) && {
+      adminInputFee: { amount: adminFeePerId, accountId: data.feeAdminId || data.createdBy },
+    }),
     createdBy: data.createdBy || null,
     updatedBy: data.createdBy || null,
   });
@@ -299,7 +302,7 @@ const updateOrder = async (id, data) => {
       const prevByName = new Map(order.workers.map((w) => [w.name, w]));
       order.workers = data.workers.map((w) => {
         const prev = prevByName.get(String(w.name).toUpperCase());
-        return buildWorker(
+        const worker = buildWorker(
           {
             ...w,
             adminIds: w.adminIds !== undefined ? w.adminIds : prev?.adminIds,
@@ -310,6 +313,12 @@ const updateOrder = async (id, data) => {
           category,
           adminFeePerId,
         );
+        if (prev && worker.adminIds.length === prev.adminIds.length &&
+            worker.adminIds.every((id, index) => id === prev.adminIds[index])) {
+          worker.adminFeeTotal = prev.adminFeeTotal || 0;
+          worker.salary = worker.jobSalary + worker.adminFeeTotal;
+        }
+        return worker;
       });
     }
 
@@ -334,6 +343,28 @@ const updateOrder = async (id, data) => {
       : { adminFeePerId };
   }
 
+  if (data.feeAdminId !== undefined) {
+    const currentFee = order.adminInputFee;
+    const currentAccountId = currentFee ? String(currentFee.accountId || order.createdBy) : null;
+    if (data.feeAdminId !== currentAccountId) {
+      if (currentFee?.paidAt) {
+        throw Object.assign(new Error("Tandai fee sebagai UNPAID sebelum mengubah penerima."), { statusCode: 409 });
+      }
+      order.$where = {
+        "adminInputFee.paidAt": null,
+        "adminInputFee.accountId": currentFee?.accountId || null,
+        "adminInputFee.amount": currentFee ? currentFee.amount : { $exists: false },
+      };
+      if (data.feeAdminId === null) {
+        order.adminInputFee = undefined;
+      } else {
+        const snapshotFee = before.rateSnapshot?.adminFeePerId;
+        const amount = currentFee?.amount ?? snapshotFee ?? (await Season.findById(order.seasonId))?.adminFee ?? 0;
+        order.adminInputFee = { accountId: data.feeAdminId, amount };
+      }
+    }
+  }
+
   await order.save();
   const changes = diffFields(before, order.toObject(), [
     "customerName",
@@ -344,6 +375,7 @@ const updateOrder = async (id, data) => {
     "status",
     "totalWorkerSalary",
     "profit",
+    "adminInputFee",
   ]);
   await logAction({
     action: "UPDATE",
@@ -404,6 +436,12 @@ const markAdminFeePaid = async (
   if (!worker)
     throw new Error(`Worker "${workerName}" tidak ditemukan di order ini.`);
 
+  order.$where = {
+    workers: { $elemMatch: {
+      name: worker.name,
+      adminIds: worker.adminIds.length ? worker.adminIds.slice() : { $in: [[], null] },
+    } },
+  };
   worker.isAdminFeePaid = isPaid;
   worker.adminFeePaidAt = isPaid ? new Date() : null;
   if (updatedBy) order.updatedBy = updatedBy;
@@ -645,11 +683,15 @@ const getDetailPage = async (query, name, requestedPage, paidFilter, admin = fal
 };
 
 const getWorkerDetail = async (workerName, seasonId = null, options) => {
-  const query = { "workers.name": workerName.toUpperCase() };
+  const name = workerName.toUpperCase();
+  const legacyName = options?.matchLegacyName
+    ? new RegExp("^\\s*" + name.trim().split(/\s+/).map(escapeRegex).join("\\s+") + "\\s*$", "i")
+    : null;
+  const query = { "workers.name": legacyName || name };
   if (seasonId)
     query.seasonId = new (require("mongoose").Types.ObjectId)(seasonId);
 
-  const pageInfo = options && await getDetailPage(query, workerName.toUpperCase(), options.page, options.paidFilter);
+  const pageInfo = options?.page !== undefined && await getDetailPage(query, name, options.page, options.paidFilter);
   const orderQuery = Order.find(pageInfo?.query ?? query)
     .populate("seasonId", "name label")
     .sort(pageInfo ? { date: -1, _id: -1 } : { date: -1 });
@@ -661,17 +703,14 @@ const getWorkerDetail = async (workerName, seasonId = null, options) => {
     totalUnpaid = 0;
 
   const history = orders.map((order) => {
-    const worker = order.workers.find(
-      (w) => w.name === workerName.toUpperCase(),
-    );
+    const worker = order.workers.find((w) => w.name === name)
+      || order.workers.find((w) => legacyName?.test(w.name));
     totalEarned += worker.salary;
     if (worker.isPaid) totalPaid += worker.salary;
     else totalUnpaid += worker.salary;
 
-    const rankBreakdown = Object.fromEntries(worker.rankBreakdown);
-    const bonusBreakdown = worker.bonusBreakdown
-      ? Object.fromEntries(worker.bonusBreakdown)
-      : {};
+    const rankBreakdown = toPlain(worker.rankBreakdown);
+    const bonusBreakdown = toPlain(worker.bonusBreakdown);
 
     // rate worker per tier dari rateSnapshot saat order dibuat
     const snap = order.rateSnapshot;
@@ -711,6 +750,7 @@ const getWorkerDetail = async (workerName, seasonId = null, options) => {
       seasonName: order.seasonId?.name || "—",
       customerName: order.customerName,
       date: order.date,
+      status: order.status,
       category: order.category,
       rankBreakdown,
       bonusBreakdown,
@@ -855,8 +895,7 @@ const getAllAdmins = async (seasonId = null) => {
  */
 const getAdminDetail = async (adminName, seasonId = null, options) => {
   const query = {
-    "workers.name": adminName.toUpperCase(),
-    "workers.adminIds.0": { $exists: true },
+    workers: { $elemMatch: { name: adminName.toUpperCase(), "adminIds.0": { $exists: true } } },
   };
   if (seasonId)
     query.seasonId = new (require("mongoose").Types.ObjectId)(seasonId);
@@ -885,7 +924,8 @@ const getAdminDetail = async (adminName, seasonId = null, options) => {
 
     return {
       orderId: order._id,
-
+      seasonId: order.seasonId?._id || null,
+      date: order.date,
       seasonName: order.seasonId?.name || "—",
       customerName: order.customerName,
       inputAt: order.createdAt,
@@ -915,12 +955,12 @@ const getAdminDetail = async (adminName, seasonId = null, options) => {
  */
 const addAdminIds = async (orderId, workerName, ids, meta = {}) => {
   const order = await Order.findById(orderId);
-  if (!order) throw new Error("Order tidak ditemukan.");
+  if (!order) throw Object.assign(new Error("Order tidak ditemukan."), { statusCode: 404 });
 
   const name = workerName.toUpperCase();
   const worker = order.workers.find((w) => w.name === name);
   if (!worker)
-    throw new Error(`Worker "${workerName}" tidak ditemukan di order ini.`);
+    throw Object.assign(new Error("Worker tidak ditugaskan pada order ini."), { statusCode: 404 });
 
   const season = await Season.findById(order.seasonId);
   const feePerId = season?.adminFee || 0;
@@ -1101,6 +1141,73 @@ const dropJob = async (orderId, messageId, telegramId, meta = {}) => {
   return { status: "ok", order: updated };
 };
 
+const adminInputFeeFilter = (accountId) => ({
+  "adminInputFee.amount": { $exists: true },
+  $or: [
+    { "adminInputFee.accountId": accountId },
+    { "adminInputFee.accountId": null, createdBy: accountId },
+  ],
+});
+
+const getAdminInputHistory = async (accountId) => {
+  const orders = await Order.find(adminInputFeeFilter(accountId))
+    .select("customerName date seasonId adminInputFee")
+    .populate("seasonId", "name")
+    .sort({ date: -1, _id: -1 })
+    .lean();
+
+  return orders.map((order) => ({
+    orderId: order._id,
+    customerName: order.customerName,
+    date: order.date,
+    seasonId: order.seasonId?._id || null,
+    seasonName: order.seasonId?.name || "?",
+    idCount: 1,
+    adminFeeTotal: order.adminInputFee.amount,
+    isAdminFeePaid: Boolean(order.adminInputFee.paidAt),
+  }));
+};
+
+const markAdminInputFeePaid = async (orderId, accountId, isPaid, ownerId) => {
+  const order = await Order.findOneAndUpdate(
+    { _id: orderId, ...adminInputFeeFilter(accountId) },
+    { $set: { "adminInputFee.paidAt": isPaid ? new Date() : null } },
+    { new: true, projection: { _id: 1 } },
+  );
+  if (!order) return false;
+
+  await logAction({
+    action: "UPDATE",
+    entityType: "Order",
+    entityId: order._id,
+    changes: { adminInputFeePaid: { accountId, isPaid } },
+    performedBy: ownerId,
+  });
+  return true;
+};
+
+const markAdminInputFeesPaid = async (orderIds, accountId, ownerId) => {
+  const { modifiedCount } = await Order.updateMany(
+    {
+      _id: { $in: orderIds },
+      ...adminInputFeeFilter(accountId),
+      "adminInputFee.paidAt": null,
+    },
+    { $set: { "adminInputFee.paidAt": new Date() } },
+  );
+
+  if (modifiedCount) {
+    await logAction({
+      action: "UPDATE",
+      entityType: "User",
+      entityId: accountId,
+      changes: { adminInputFeesPaid: { accountId, orderIds, count: modifiedCount } },
+      performedBy: ownerId,
+    });
+  }
+  return modifiedCount;
+};
+
 module.exports = {
   getOrdersBySeason,
   getOrderPage,
@@ -1119,6 +1226,9 @@ module.exports = {
   getDashboardSummary,
   getAllAdmins,
   getAdminDetail,
+  getAdminInputHistory,
+  markAdminInputFeePaid,
+  markAdminInputFeesPaid,
   addAdminIds,
   takeJob,
   dropJob,

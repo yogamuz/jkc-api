@@ -1,3 +1,5 @@
+const mongoose = require("mongoose");
+const User = require("../models/user.model");
 const orderService = require("../services/order.service");
 const { readPage } = require("../utils/pagination");
 const telegramService = require("../services/telegram.service");
@@ -11,6 +13,7 @@ const maskProfit = (order, user) => {
   if (!order || user?.role === "owner") return order;
   const obj = typeof order.toJSON === "function" ? order.toJSON() : { ...order };
   obj.profit = 0;
+  delete obj.adminInputFee;
   return obj;
 };
 
@@ -81,9 +84,32 @@ const getOne = async (req, res, next) => {
   }
 };
 
-const createOrderForUser = (body, user) => orderService.createOrder({
-  ...body,
+const orderForUser = (body, user) => {
+  if (user.role === "owner" || !Array.isArray(body.workers)) return body;
+  return {
+    ...body,
+    workers: body.workers.map((worker) => {
+      const { adminIds, isAdminFeePaid, adminFeePaidAt, ...assignment } = worker;
+      return assignment;
+    }),
+  };
+};
+
+const getFeeAdminId = async (body, user) => {
+  if (user.role !== "owner" || body.feeAdminId === undefined) return undefined;
+  if (body.feeAdminId === null) return null;
+  if (!mongoose.isObjectIdOrHexString(body.feeAdminId) ||
+      !await User.exists({ _id: body.feeAdminId, role: "admin" })) {
+    throw Object.assign(new Error("Pilih akun admin yang valid untuk fee input."), { statusCode: 400 });
+  }
+  return body.feeAdminId;
+};
+
+const createOrderForUser = async (body, user) => orderService.createOrder({
+  ...orderForUser(body, user),
   createdBy: user.id,
+  trackAdminInput: user.role === "admin",
+  feeAdminId: await getFeeAdminId(body, user),
   updatedBy: user.id,
 });
 
@@ -167,7 +193,8 @@ const update = async (req, res, next) => {
       return res.status(400).json({ message: errors.join(" ") });
 
     const order = await orderService.updateOrder(req.params.id, {
-      ...req.body,
+      ...orderForUser(req.body, req.user),
+      feeAdminId: await getFeeAdminId(req.body, req.user),
       updatedBy: req.user.id,
     });
     res.json({
@@ -175,6 +202,9 @@ const update = async (req, res, next) => {
       data: maskProfit(order, req.user),
     });
   } catch (err) {
+    if (["VersionError", "DocumentNotFoundError"].includes(err.name)) {
+      return res.status(409).json({ message: "Order berubah. Muat ulang sebelum menyimpan." });
+    }
     next(err);
   }
 };
@@ -233,6 +263,9 @@ const markAdminFeePaid = async (req, res, next) => {
       data: maskProfit(order, req.user),
     });
   } catch (err) {
+    if (["VersionError", "DocumentNotFoundError"].includes(err.name)) {
+      return res.status(409).json({ message: "Data ID berubah. Muat ulang sebelum mengubah status pembayaran." });
+    }
     next(err);
   }
 };

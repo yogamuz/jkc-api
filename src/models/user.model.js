@@ -19,9 +19,11 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ["owner", "admin"],
+      enum: ["owner", "admin", "worker"],
       default: "admin",
     },
+    workerId: { type: mongoose.Schema.Types.ObjectId, ref: "WorkerRegistry", unique: true, sparse: true },
+    workerAccess: { type: Boolean, default: false },
     avatar: {
       type: String,
       default: null, // URL cloudinary
@@ -30,6 +32,7 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    sessionVersion: { type: Number, default: 0, select: false },
     passwordChangedAt: {
       type: Date,
       default: null,

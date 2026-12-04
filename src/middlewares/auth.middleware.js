@@ -1,4 +1,4 @@
-const { verifyToken, COOKIE_NAME } = require("../utils/jwt.utils");
+const { verifyToken, COOKIE_NAME, clearAuthCookie } = require("../utils/jwt.utils");
 
 /**
  * Middleware: wajib login
@@ -17,9 +17,13 @@ const protect = async (req, res, next) => {
     const decoded = verifyToken(token);
 
     const User = require("../models/user.model");
-    const user = await User.findById(decoded.id).select("passwordChangedAt");
+    const user = await User.findById(decoded.id).select("passwordChangedAt username role workerId workerAccess +sessionVersion");
     if (!user) {
       return res.status(401).json({ message: "User tidak ditemukan." });
+    }
+    if ((decoded.sessionVersion ?? 0) !== (user.sessionVersion ?? 0)) {
+      clearAuthCookie(res);
+      return res.status(401).json({ message: "Sesi sudah dicabut. Silakan login ulang." });
     }
     if (user.passwordChangedAt) {
       const changedAt = Math.floor(user.passwordChangedAt.getTime() / 1000);
@@ -30,7 +34,7 @@ const protect = async (req, res, next) => {
       }
     }
 
-    req.user = decoded;
+    req.user = { ...decoded, username: user.username, role: user.role, workerId: user.workerId, workerAccess: user.workerAccess };
     next();
   } catch {
     // TokenExpiredError atau JsonWebTokenError

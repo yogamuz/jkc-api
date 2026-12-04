@@ -18,7 +18,7 @@ const { protect, requireRole } = require("../middlewares/auth.middleware");
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, requireRole("owner", "admin"));
 
 // ── Summary (harus sebelum /:id supaya tidak konflik) ─────
 router.get("/summary", summary);
@@ -36,7 +36,7 @@ router.delete("/:id", remove);
 
 // ── Worker Paid Status ────────────────────────────────────
 router.patch("/:id/workers/:workerName/paid", markPaid);
-router.patch("/:id/workers/:workerName/admin-paid", markAdminFeePaid);
+router.patch("/:id/workers/:workerName/admin-paid", requireRole("owner"), markAdminFeePaid);
 
 // ── Telegram ──────────────────────────────────────────────
 router.post("/:id/notify-telegram", notifyTelegram);
