@@ -72,6 +72,10 @@ const cleanSocialIcons = (items) =>
     .map((s) => ({
       platform: String(s?.platform || "").toLowerCase(),
       url: cleanUrl(s?.url),
+      followerCount:
+        Number.isSafeInteger(s?.followerCount) && s.followerCount >= 0
+          ? s.followerCount
+          : undefined,
     }))
     .filter(
       (s) =>

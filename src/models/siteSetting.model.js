@@ -45,6 +45,7 @@ const socialIconSchema = new mongoose.Schema(
   {
     platform: { type: String, enum: SOCIAL_PLATFORMS, required: true },
     url: { type: String, trim: true, maxlength: 500, default: "" },
+    followerCount: { type: Number, min: 0, validate: Number.isSafeInteger },
   },
   { _id: false },
 );
