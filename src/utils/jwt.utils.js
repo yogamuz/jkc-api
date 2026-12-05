@@ -2,6 +2,18 @@ const jwt = require("jsonwebtoken");
 
 const COOKIE_NAME = "joki_token";
 
+const authCookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+});
+
+const clearLegacyAuthCookie = (res, options) => {
+  if (options.secure) {
+    res.cookie(COOKIE_NAME, "", { ...options, domain: ".jokicalm.store", maxAge: 0 });
+  }
+};
+
 /**
  * Generate JWT token dan set ke HttpOnly cookie
  * @param {object} res - Express response object
@@ -9,19 +21,14 @@ const COOKIE_NAME = "joki_token";
  */
 const generateTokenAndSetCookie = (res, payload) => {
   const token = jwt.sign(payload, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || "30d",
+    expiresIn: process.env.JWT_EXPIRES_IN || "7d",
   });
 
   const thirtyDays = 30 * 24 * 60 * 60 * 1000;
 
-  res.cookie(COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    domain:
-      process.env.NODE_ENV === "production" ? ".jokicalm.store" : undefined,
-    maxAge: thirtyDays,
-  });
+  const options = authCookieOptions();
+  clearLegacyAuthCookie(res, options);
+  res.cookie(COOKIE_NAME, token, { ...options, maxAge: thirtyDays });
 
   return token;
 };
@@ -40,14 +47,9 @@ const verifyToken = (token) => {
  * @param {object} res
  */
 const clearAuthCookie = (res) => {
-  res.cookie(COOKIE_NAME, "", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    domain:
-      process.env.NODE_ENV === "production" ? ".jokicalm.store" : undefined,
-    maxAge: 0,
-  });
+  const options = authCookieOptions();
+  clearLegacyAuthCookie(res, options);
+  res.cookie(COOKIE_NAME, "", { ...options, maxAge: 0 });
 };
 
 module.exports = {

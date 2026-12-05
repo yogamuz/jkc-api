@@ -7,6 +7,7 @@ const express = require("express");
 const cookieParser = require("cookie-parser");
 const helmet = require("helmet");
 const cors = require("cors");
+const rateLimit = require("express-rate-limit");
 require("dotenv").config();
 
 const connectDB = require("./config/db");
@@ -49,6 +50,15 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
+const publicReadLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  message: { message: "Terlalu banyak permintaan. Coba lagi sebentar." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use(["/api/site/public", "/api/seasons/public/rates"], publicReadLimiter);
+
 // ── Routes ────────────────────────────────────────────────
 app.use("/api/auth", authRoutes);
 app.use("/api/seasons", seasonRoutes);
@@ -65,9 +75,13 @@ app.use("/api/spenders", require("./routes/spender.routes"));
 let telegramBot = null;
 app.post("/api/telegram/webhook", (req, res, next) => {
   try {
+    const secretToken = process.env.TELEGRAM_WEBHOOK_SECRET;
+    if (!secretToken) {
+      return res.status(503).json({ message: "Webhook Telegram belum dikonfigurasi." });
+    }
     if (!telegramBot) telegramBot = createBot();
     return webhookCallback(telegramBot, "express", {
-      secretToken: process.env.TELEGRAM_WEBHOOK_SECRET,
+      secretToken,
     })(req, res, next);
   } catch (err) {
     next(err);

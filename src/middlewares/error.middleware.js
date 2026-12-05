@@ -23,8 +23,9 @@ const errorHandler = (err, req, res, next) => {
   }
 
   // Default 500
-  res.status(err.statusCode || 500).json({
-    message: err.message || "Terjadi kesalahan pada server.",
+  const status = err.statusCode || 500;
+  res.status(status).json({
+    message: status < 500 && err.message ? err.message : "Terjadi kesalahan pada server.",
     ...(process.env.NODE_ENV === "development" && { stack: err.stack }),
   });
 };

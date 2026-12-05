@@ -4,15 +4,30 @@ const User = require("../models/user.model");
 const { generateTokenAndSetCookie, clearAuthCookie } = require("../utils/jwt.utils");
 const cloudinary = require("../config/cloudinary");
 
+const MIN_PASSWORD_LENGTH = 12;
+const MAX_PASSWORD_BYTES = 72;
+
+const getPasswordValidationMessage = (password, label = "Password") => {
+  if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
+    return `${label} minimal ${MIN_PASSWORD_LENGTH} karakter.`;
+  }
+  if (Buffer.byteLength(password, "utf8") > MAX_PASSWORD_BYTES) {
+    return `${label} maksimal ${MAX_PASSWORD_BYTES} byte UTF-8.`;
+  }
+  return null;
+};
+
 const register = async (req, res, next) => {
   try {
-    if (process.env.DISABLE_REGISTER === "true") {
+    if (process.env.NODE_ENV === "production" || process.env.DISABLE_REGISTER !== "false") {
       return res.status(403).json({ message: "Registrasi sudah dinonaktifkan." });
     }
     const { username, password } = req.body;
-    if (!username || !password) {
+    if (typeof username !== "string" || !username || !password) {
       return res.status(400).json({ message: "Username dan password wajib diisi." });
     }
+    const passwordError = getPasswordValidationMessage(password);
+    if (passwordError) return res.status(400).json({ message: passwordError });
     const exists = await User.findOne({ username: username.toLowerCase() });
     if (exists) return res.status(400).json({ message: "Username sudah digunakan." });
     const user = await User.create({ username, password, role: "owner" });
@@ -30,7 +45,7 @@ const register = async (req, res, next) => {
 const login = async (req, res, next) => {
   try {
     const { username, password } = req.body;
-    if (!username || !password) {
+    if (typeof username !== "string" || !username || typeof password !== "string" || !password) {
       return res.status(400).json({ message: "Username dan password wajib diisi." });
     }
     const user = await User.findOne({ username: username.toLowerCase() }).select("+password +sessionVersion");
@@ -50,9 +65,14 @@ const login = async (req, res, next) => {
   }
 };
 
-const logout = (req, res) => {
-  clearAuthCookie(res);
-  res.json({ message: "Logout berhasil." });
+const logout = async (req, res, next) => {
+  try {
+    await User.updateOne({ _id: req.user.id }, { $inc: { sessionVersion: 1 } });
+    clearAuthCookie(res);
+    res.json({ message: "Logout berhasil." });
+  } catch (err) {
+    next(err);
+  }
 };
 
 const getMe = async (req, res, next) => {
@@ -70,16 +90,17 @@ const getMe = async (req, res, next) => {
 const changePassword = async (req, res, next) => {
   try {
     const { currentPassword, newPassword } = req.body;
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== "string" || !currentPassword || !newPassword) {
       return res.status(400).json({ message: "Password lama dan baru wajib diisi." });
     }
-    if (newPassword.length < 6) {
-      return res.status(400).json({ message: "Password baru minimal 6 karakter." });
-    }
-    const user = await User.findById(req.user.id).select("+password");
+    const passwordError = getPasswordValidationMessage(newPassword, "Password baru");
+    if (passwordError) return res.status(400).json({ message: passwordError });
+    const user = await User.findById(req.user.id).select("+password +sessionVersion");
+    if (!user) return res.status(401).json({ message: "User tidak ditemukan." });
     const isMatch = await user.comparePassword(currentPassword);
     if (!isMatch) return res.status(401).json({ message: "Password lama salah." });
     user.password = newPassword;
+    user.$inc("sessionVersion", 1);
     await user.save();
     clearAuthCookie(res);
     res.json({ message: "Password berhasil diubah. Silakan login ulang." });
@@ -178,9 +199,11 @@ const updateUserAccess = async (req, res, next) => {
 const createUser = async (req, res, next) => {
   try {
     const { username, password } = req.body;
-    if (!username || !password) {
+    if (typeof username !== "string" || !username || !password) {
       return res.status(400).json({ message: "Username dan password wajib diisi." });
     }
+    const passwordError = getPasswordValidationMessage(password);
+    if (passwordError) return res.status(400).json({ message: passwordError });
     const exists = await User.findOne({ username: username.toLowerCase() });
     if (exists) return res.status(400).json({ message: "Username sudah digunakan." });
     const access = await readAccountAccess(req.body);
@@ -198,15 +221,15 @@ const createUser = async (req, res, next) => {
 const resetUserPassword = async (req, res, next) => {
   try {
     const { newPassword } = req.body;
-    if (!newPassword || newPassword.length < 6) {
-      return res.status(400).json({ message: "Password baru minimal 6 karakter." });
-    }
-    const user = await User.findById(req.params.id);
+    const passwordError = getPasswordValidationMessage(newPassword, "Password baru");
+    if (passwordError) return res.status(400).json({ message: passwordError });
+    const user = await User.findById(req.params.id).select("+sessionVersion");
     if (!user) return res.status(404).json({ message: "User tidak ditemukan." });
     if (user.role === "owner") {
       return res.status(403).json({ message: "Password owner tidak bisa diubah dari sini." });
     }
     user.password = newPassword;
+    user.$inc("sessionVersion", 1);
     await user.save();
     res.json({ message: "Password berhasil direset." });
   } catch (err) {

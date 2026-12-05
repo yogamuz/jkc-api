@@ -19,15 +19,24 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+const changePasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  keyGenerator: (req) => String(req.user.id),
+  message: { message: "Terlalu banyak percobaan ganti password. Coba lagi dalam 15 menit." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // ── Public ────────────────────────────────────────────────
-router.post("/register", register);
+router.post("/register", loginLimiter, register);
 router.post("/login", loginLimiter, login);
 
 // ── Protected (semua role) ────────────────────────────────
 router.post("/logout", protect, logout);
 router.get("/me", protect, getMe);
 router.get("/me/activity/:section", protect, getActivity);
-router.patch("/change-password", protect, changePassword);
+router.patch("/change-password", protect, changePasswordLimiter, changePassword);
 router.patch("/avatar", protect, upload.single("avatar"), uploadAvatar);
 
 // ── Owner only ────────────────────────────────────────────
