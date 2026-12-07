@@ -42,6 +42,21 @@ const getPublicRates = async (req, res, next) => {
   }
 };
 
+// GET /api/seasons/worker/rates
+const getWorkerRates = async (req, res, next) => {
+  try {
+    if (!req.user.workerAccess) {
+      return res.status(403).json({ message: "Akses worker diperlukan." });
+    }
+    const seasonName = typeof req.query.season === "string" ? req.query.season.trim() : "";
+    const data = await seasonService.getWorkerRates(seasonName);
+    res.set("Cache-Control", "no-store");
+    res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // POST /api/seasons
 const create = async (req, res, next) => {
   try {
@@ -109,4 +124,4 @@ const updateRates = async (req, res, next) => {
   }
 };
 
-module.exports = { getAll, getOne, create, update, remove, addColumn, removeColumn, updateRates, getPublicRates };
+module.exports = { getAll, getOne, create, update, remove, addColumn, removeColumn, updateRates, getPublicRates, getWorkerRates };

@@ -9,12 +9,14 @@ const {
   removeColumn,
   updateRates,
   getPublicRates,
+  getWorkerRates,
 } = require("../controllers/season.controller");
 const { protect, requireRole } = require("../middlewares/auth.middleware");
 
 const router = express.Router();
 // ── Public (tanpa login) — untuk halaman harga customer ────
 router.get("/public/rates", getPublicRates);
+router.get("/worker/rates", protect, getWorkerRates);
 // semua route season butuh login
 router.use(protect, requireRole("owner", "admin"));
 

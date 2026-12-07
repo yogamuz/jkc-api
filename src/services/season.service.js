@@ -141,6 +141,14 @@ const getActiveSeasonName = async () => {
   return season ? season.name : null;
 };
 
+const findRatesSeason = (seasonName) => (seasonName
+  ? Season.findOne({ name: String(seasonName).trim().toUpperCase() })
+  : Season.findOne({ isActive: true }).sort({ createdAt: -1 }))
+  .select("name label rateHistory");
+
+const validTierPromos = (promos) =>
+  (promos || []).filter((promo) => promo.buyQty > 0 && promo.bonusQty > 0);
+
 /**
  * Ambil rate untuk ditampilkan ke publik (customer)
  * - tanpa seasonName : season yang isActive terbaru
@@ -149,13 +157,7 @@ const getActiveSeasonName = async () => {
  * TANPA adminFee, worker data, atau rate history lama (data sensitif)
  */
 const getPublicActiveRates = async (seasonName = null) => {
-  const season = seasonName
-    ? await Season.findOne({
-        name: String(seasonName).trim().toUpperCase(),
-      }).select("name label rateHistory")
-    : await Season.findOne({ isActive: true })
-        .sort({ createdAt: -1 })
-        .select("name label rateHistory");
+  const season = await findRatesSeason(seasonName);
   if (!season) return null;
 
   const rates = getActiveRates(season);
@@ -173,14 +175,27 @@ const getPublicActiveRates = async (seasonName = null) => {
       tier: r.tier,
       rate_store_joki: r.rate_store_joki,
       rate_store_jokgen: r.rate_store_jokgen,
-      promos: (r.promos || [])
-        .filter((p) => p.buyQty > 0 && p.bonusQty > 0)
-        .map((p) => ({
-          service: p.service || "joki",
-          buyQty: p.buyQty,
-          bonusQty: p.bonusQty,
-          price: p.price || 0,
-        })),
+      promos: validTierPromos(r.promos).map((p) => ({
+        service: p.service || "joki",
+        buyQty: p.buyQty,
+        bonusQty: p.bonusQty,
+        price: p.price || 0,
+      })),
+    })),
+  };
+};
+
+const getWorkerRates = async (seasonName) => {
+  const season = await findRatesSeason(seasonName);
+  if (!season) return null;
+
+  return {
+    seasonName: season.label || season.name,
+    rates: getActiveRates(season).map(({ tier, rate_worker_joki, rate_worker_jokgen, promos }) => ({
+      tier, rate_worker_joki, rate_worker_jokgen,
+      promos: validTierPromos(promos).map(({ service, buyQty, bonusQty }) => ({
+        service: service || "joki", buyQty, bonusQty,
+      })),
     })),
   };
 };
@@ -286,6 +301,7 @@ module.exports = {
   getActiveSeasonName,
   getActiveSeasonIdentity,
   getPublicActiveRates,
+  getWorkerRates,
   calculateWorkerSalary,
   addColumn,
   removeColumn,

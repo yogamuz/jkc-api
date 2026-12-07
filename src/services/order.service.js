@@ -101,7 +101,7 @@ const getOrdersBySeason = async (seasonId, filters = {}) => {
 };
 
 const getOrderPage = async (
-  seasonId, filters, { page, limit, focusOrderId, isOwner, includeSummary = true, anchor },
+  seasonId, filters, { page, limit, focusOrderId, isOwner, adminAccountId, includeSummary = true, anchor },
 ) => {
   const query = { seasonId: new Order.base.Types.ObjectId(seasonId) };
   if (filters.status) query.status = filters.status;
@@ -115,7 +115,9 @@ const getOrderPage = async (
   }
 
   const [summary, focus] = await Promise.all([
-    includeSummary || focusOrderId ? summarizeOrders(query, isOwner) : null,
+    includeSummary || focusOrderId
+      ? summarizeOrders(query, isOwner, true, adminAccountId)
+      : null,
     focusOrderId
       ? Order.findOne({ ...query, _id: focusOrderId }).select("date").lean()
       : null,
@@ -482,7 +484,18 @@ const deleteOrder = async (id, deletedBy = null) => {
  * Summary keuangan per season
  * Total omset, total gaji worker, profit bersih
  */
-const summarizeOrders = async (query, isOwner = true) => {
+const summarizeOrders = async (query, isOwner = true, includeAdminFee = false, adminAccountId) => {
+  const showAdminFee = includeAdminFee && (isOwner || adminAccountId);
+  const adminFeeAmount = isOwner ? "$adminInputFee.amount" : {
+    $cond: [
+      { $eq: [
+        { $ifNull: ["$adminInputFee.accountId", "$createdBy"] },
+        adminAccountId ? new Order.base.Types.ObjectId(adminAccountId) : null,
+      ] },
+      "$adminInputFee.amount",
+      0,
+    ],
+  };
   const result = await Order.aggregate([
     {
       $match: query,
@@ -492,6 +505,7 @@ const summarizeOrders = async (query, isOwner = true) => {
         _id: null,
         totalGajiWorker: { $sum: "$totalWorkerSalary" },
         totalOrder: { $count: {} },
+        ...(showAdminFee && { totalGajiAdmin: { $sum: adminFeeAmount } }),
         ...(isOwner && {
           totalOmset: { $sum: "$price" },
           profitBersih: { $sum: "$profit" },
@@ -500,9 +514,14 @@ const summarizeOrders = async (query, isOwner = true) => {
     },
   ]);
 
-  const { totalOmset = 0, totalGajiWorker = 0, profitBersih = 0, totalOrder = 0 } =
+  const { totalOmset = 0, totalGajiWorker = 0, profitBersih = 0, totalOrder = 0, totalGajiAdmin = 0 } =
     result[0] || {};
-  return { totalGajiWorker, totalOrder, ...(isOwner && { totalOmset, profitBersih }) };
+  return {
+    totalGajiWorker,
+    totalOrder,
+    ...(isOwner && { totalOmset, profitBersih }),
+    ...(showAdminFee && { totalGajiAdmin }),
+  };
 };
 const getSeasonSummary = (seasonId) =>
   summarizeOrders({ seasonId: new Order.base.Types.ObjectId(seasonId) });

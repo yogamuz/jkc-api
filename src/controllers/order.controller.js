@@ -9,11 +9,18 @@ const {
 } = require("../validation/order.validation");
 
 // Non-owner tidak boleh lihat profit asli -> dikirim sebagai 0
-const maskProfit = (order, user) => {
+const maskProfit = (order, user, includeOwnAdminFee = false) => {
   if (!order || user?.role === "owner") return order;
   const obj = typeof order.toJSON === "function" ? order.toJSON() : { ...order };
   obj.profit = 0;
+  const fee = order.adminInputFee;
   delete obj.adminInputFee;
+  if (includeOwnAdminFee && user?.role === "admin" && fee?.amount != null) {
+    const accountId = fee.accountId ?? order.createdBy?._id;
+    if (accountId != null && String(accountId) === String(user.id)) {
+      obj.adminInputFee = { amount: fee.amount };
+    }
+  }
   return obj;
 };
 
@@ -51,11 +58,12 @@ const getAll = async (req, res, next) => {
       )) return res.status(400).json({ message: "Posisi pagination tidak valid." });
       const result = await orderService.getOrderPage(seasonId, filters, {
         page, limit, focusOrderId, isOwner: req.user?.role === "owner",
+        adminAccountId: req.user?.role === "admin" ? req.user.id : undefined,
         includeSummary: req.query.includeSummary !== "false",
         anchor: hasAnchor ? { id: anchorId, date: anchorDate, direction } : undefined,
       });
       return res.json({
-        data: result.orders.map((order) => maskProfit(order, req.user)),
+        data: result.orders.map((order) => maskProfit(order, req.user, true)),
         page: result.page,
         summary: result.summary,
       });
