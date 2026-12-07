@@ -62,8 +62,23 @@ const getAll = async (req, res, next) => {
         includeSummary: req.query.includeSummary !== "false",
         anchor: hasAnchor ? { id: anchorId, date: anchorDate, direction } : undefined,
       });
+      const orders = result.orders.map((order) => maskProfit(order, req.user, true));
+      const recipientIds = orders.map((order, index) => {
+        if (order.adminInputFee?.amount == null) return null;
+        const source = result.orders[index];
+        return source.adminInputFee.accountId ?? source.createdBy?._id ?? null;
+      });
+      const uniqueRecipientIds = [...new Set(recipientIds.filter(Boolean).map(String))];
+      const recipients = uniqueRecipientIds.length
+        ? await User.find({ _id: { $in: uniqueRecipientIds } }).select("avatar username").lean()
+        : [];
+      const recipientsById = new Map(recipients.map(({ _id, avatar, username }) => [String(_id), { avatar, username }]));
       return res.json({
-        data: result.orders.map((order) => maskProfit(order, req.user, true)),
+        data: orders.map((order, index) => {
+          if (order.adminInputFee?.amount == null) return order;
+          const data = typeof order.toJSON === "function" ? order.toJSON() : order;
+          return { ...data, adminInputFeeRecipient: recipientsById.get(String(recipientIds[index])) ?? null };
+        }),
         page: result.page,
         summary: result.summary,
       });
@@ -344,14 +359,16 @@ const getAllWorkers = async (req, res, next) => {
 // GET /api/workers/:name?seasonId=xxx (opsional)
 const getWorkerDetail = async (req, res, next) => {
   try {
-    const { page, paidFilter = "ALL" } = req.query;
+    const { page, paidFilter = "ALL", pageSize } = req.query;
     if (page !== undefined && !["ALL", "PAID", "UNPAID"].includes(paidFilter))
       return res.status(400).json({ message: "Filter pembayaran tidak valid." });
+    if (page !== undefined && pageSize !== undefined && !["10", "25", "50", "100"].includes(pageSize))
+      return res.status(400).json({ message: "Jumlah order per halaman tidak valid." });
     const { seasonId } = req.query;
     const data = await orderService.getWorkerDetail(
       req.params.name,
       seasonId || null,
-      page === undefined ? undefined : { page: readPage(page), paidFilter },
+      page === undefined ? undefined : { page: readPage(page), paidFilter, pageSize: pageSize && Number(pageSize) },
     );
     res.json({ data });
   } catch (err) {

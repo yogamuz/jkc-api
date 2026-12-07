@@ -13,6 +13,18 @@ const workerRegistrySchema = new mongoose.Schema(
       maxlength: [30, "Nama worker maksimal 30 karakter."],
     },
     isActive: { type: Boolean, default: true },
+    payoutMethod: {
+      type: new mongoose.Schema({
+        method: { type: String, required: true },
+        accountNumber: String,
+        accountName: String,
+      }, { _id: false }),
+      select: false,
+    },
+    payoutQris: {
+      type: new mongoose.Schema({ contentType: String, image: Buffer }, { _id: false }),
+      select: false,
+    },
 
     // Diisi setelah worker berhasil verifikasi di bot. Pakai ID angka Telegram
     // (permanen), bukan username/nama akun yang bisa diganti siapa saja.
@@ -39,6 +51,8 @@ const workerRegistrySchema = new mongoose.Schema(
         delete ret.inviteCodeHash;
         delete ret.inviteSeed;
         delete ret.groupInviteLink;
+        delete ret.payoutMethod;
+        delete ret.payoutQris;
       },
     },
   },

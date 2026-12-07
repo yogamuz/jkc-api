@@ -662,7 +662,7 @@ const loadDashboardSummary = async () => {
  * Rekap semua worker across ALL seasons atau per season
  * Berisi history order, total earned, unpaid, akun dikerjakan
  */
-const getDetailPage = async (query, name, requestedPage, paidFilter, admin = false) => {
+const getDetailPage = async (query, name, requestedPage, paidFilter, admin = false, pageSize = PAGE_SIZE) => {
   const paidField = admin ? "isAdminFeePaid" : "isPaid";
   const salaryField = admin ? "adminFeeTotal" : "salary";
   const worker = {
@@ -687,9 +687,10 @@ const getDetailPage = async (query, name, requestedPage, paidFilter, admin = fal
       ...(admin && { totalIdInput: { $sum: { $size: { $ifNull: ["$worker.adminIds", []] } } } }),
     } },
   ]);
-  const { page, totalPages, offset } = getPageInfo(requestedPage, totals?.filteredCount ?? 0);
+  const filteredCount = totals?.filteredCount ?? 0;
+  const { page, totalPages, offset } = getPageInfo(requestedPage, filteredCount, pageSize);
   return {
-    page, totalPages, offset,
+    page, totalPages, offset, pageSize, filteredCount,
     query: paidFilter === "ALL" ? query : {
       ...query, $expr: { $let: { vars: { worker }, in: matchesFilter("$$worker") } },
     },
@@ -710,11 +711,11 @@ const getWorkerDetail = async (workerName, seasonId = null, options) => {
   if (seasonId)
     query.seasonId = new (require("mongoose").Types.ObjectId)(seasonId);
 
-  const pageInfo = options?.page !== undefined && await getDetailPage(query, name, options.page, options.paidFilter);
+  const pageInfo = options?.page !== undefined && await getDetailPage(query, name, options.page, options.paidFilter, false, options.pageSize);
   const orderQuery = Order.find(pageInfo?.query ?? query)
     .populate("seasonId", "name label")
     .sort(pageInfo ? { date: -1, _id: -1 } : { date: -1 });
-  if (pageInfo) orderQuery.skip(pageInfo.offset).limit(PAGE_SIZE);
+  if (pageInfo) orderQuery.skip(pageInfo.offset).limit(pageInfo.pageSize);
   const orders = await orderQuery;
 
   let totalEarned = 0,
@@ -790,7 +791,7 @@ const getWorkerDetail = async (workerName, seasonId = null, options) => {
     totalPaid: pageInfo?.totalPaid ?? totalPaid,
     totalUnpaid: pageInfo?.totalUnpaid ?? totalUnpaid,
     totalOrders: pageInfo?.totalOrders ?? orders.length,
-    ...(pageInfo && { page: pageInfo.page, totalPages: pageInfo.totalPages }),
+    ...(pageInfo && { page: pageInfo.page, totalPages: pageInfo.totalPages, filteredCount: pageInfo.filteredCount }),
     history,
   };
 };

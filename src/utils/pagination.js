@@ -8,10 +8,10 @@ const readPage = (value) => {
   throw error;
 };
 
-const getPageInfo = (requestedPage, total) => {
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+const getPageInfo = (requestedPage, total, pageSize = PAGE_SIZE) => {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, totalPages);
-  return { page, totalPages, offset: (page - 1) * PAGE_SIZE };
+  return { page, totalPages, offset: (page - 1) * pageSize };
 };
 
 module.exports = { PAGE_SIZE, readPage, getPageInfo };
