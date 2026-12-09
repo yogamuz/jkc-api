@@ -1,4 +1,5 @@
 const seasonService = require("../services/season.service");
+const siteSetting = require("../services/siteSetting.service");
 const { validateCreateSeason, validateAddColumn } = require("../validation/season.validation");
 
 // GET /api/seasons
@@ -49,9 +50,21 @@ const getWorkerRates = async (req, res, next) => {
       return res.status(403).json({ message: "Akses worker diperlukan." });
     }
     const seasonName = typeof req.query.season === "string" ? req.query.season.trim() : "";
-    const data = await seasonService.getWorkerRates(seasonName);
+    const [data, settings] = await Promise.all([
+      seasonService.getWorkerRates(seasonName),
+      siteSetting.getSettings(),
+    ]);
+    const packageRates = [
+      ["CLASSIC", settings.classicTiers],
+      ["MONTAGE", settings.montageTiers],
+      ["RISING STAR", settings.risingTiers],
+    ].flatMap(([category, tiers]) =>
+      (tiers || [])
+        .filter((tier) => tier.isVisible !== false && tier.workerPrice > 0)
+        .map(({ name, workerPrice }) => ({ category, name, workerPrice })),
+    );
     res.set("Cache-Control", "no-store");
-    res.json({ data });
+    res.json({ data, packageRates });
   } catch (err) {
     next(err);
   }

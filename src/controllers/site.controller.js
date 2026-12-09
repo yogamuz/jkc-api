@@ -2,6 +2,11 @@ const siteSetting = require("../services/siteSetting.service");
 const spenders = require("../services/spender.service");
 const seasonService = require("../services/season.service");
 
+const publicTiers = (tiers = []) =>
+  tiers
+    .filter((tier) => tier.isVisible !== false)
+    .map(({ name, price, icon, isVisible }) => ({ name, price, icon, isVisible }));
+
 const loadPublicSite = async (linkOnly) => {
   const [settings, activeSeason] = await Promise.all([
     siteSetting.getSettings(),
@@ -24,7 +29,9 @@ const loadPublicSite = async (linkOnly) => {
     announcementText: s.announcementText,
     spenderTitle: s.spenderTitle,
     spenders: await spenders.getPublicTopSpenders(activeSeason?._id ?? null),
-    risingTiers: (s.risingTiers || []).filter((tier) => tier.isVisible !== false),
+    risingTiers: publicTiers(s.risingTiers || []),
+    classicTiers: publicTiers(s.classicTiers || []),
+    montageTiers: publicTiers(s.montageTiers || []),
   };
 };
 

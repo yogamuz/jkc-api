@@ -34,6 +34,7 @@ const risingTierSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 40 },
     price: { type: Number, default: 0, min: 0 },
+    workerPrice: { type: Number, default: 0, min: 0 },
     icon: { type: String, enum: RISING_ICONS, default: "merah" },
     isVisible: { type: Boolean, default: true },
   },
@@ -119,6 +120,8 @@ const siteSettingSchema = new mongoose.Schema(
         { name: "COKLAT", price: 0, icon: "coklat", isVisible: true },
       ],
     },
+    classicTiers: { type: [risingTierSchema], default: [] },
+    montageTiers: { type: [risingTierSchema], default: [] },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

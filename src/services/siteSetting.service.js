@@ -51,14 +51,19 @@ const cleanLinks = (links) =>
     })
     .filter((l) => l.label && (l.type !== "link" || l.url));
 
-const cleanRisingTiers = (items) =>
+const cleanRisingTiers = (items, currentItems = []) =>
   (Array.isArray(items) ? items : [])
     .slice(0, MAX_RISING)
     .map((t) => {
+      const name = String(t?.name || "").trim().slice(0, 40);
       const price = Math.round(Number(t?.price));
+      const workerPrice = Math.round(Number(
+        t?.workerPrice ?? currentItems.find((item) => item.name === name)?.workerPrice,
+      ));
       return {
-        name: String(t?.name || "").trim().slice(0, 40),
+        name,
         price: Number.isFinite(price) && price > 0 ? price : 0,
+        workerPrice: Number.isFinite(workerPrice) && workerPrice > 0 ? workerPrice : 0,
         icon: RISING_ICONS.includes(t?.icon) ? t.icon : "merah",
         isVisible: t?.isVisible !== false,
       };
@@ -113,7 +118,11 @@ const updateSettings = async (body = {}, userId) => {
   if (body.socialIcons !== undefined)
     doc.socialIcons = cleanSocialIcons(body.socialIcons);
   if (body.risingTiers !== undefined)
-    doc.risingTiers = cleanRisingTiers(body.risingTiers);
+    doc.risingTiers = cleanRisingTiers(body.risingTiers, doc.risingTiers);
+  if (body.classicTiers !== undefined)
+    doc.classicTiers = cleanRisingTiers(body.classicTiers, doc.classicTiers);
+  if (body.montageTiers !== undefined)
+    doc.montageTiers = cleanRisingTiers(body.montageTiers, doc.montageTiers);
   doc.updatedBy = userId;
   await doc.save();
 
@@ -123,7 +132,7 @@ const updateSettings = async (body = {}, userId) => {
     waNumber: { from: before.waNumber, to: doc.waNumber },
     spenderTitle: { from: before.spenderTitle, to: doc.spenderTitle },
   };
-  ["profileName", "profileBio", "links", "socialIcons", "risingTiers"].forEach((k) => {
+  ["profileName", "profileBio", "links", "socialIcons", "risingTiers", "classicTiers", "montageTiers"].forEach((k) => {
     if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) {
       changes[k] = { from: before[k], to: after[k] };
     }
