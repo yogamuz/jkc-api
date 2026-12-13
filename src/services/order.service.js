@@ -472,7 +472,7 @@ const deleteOrder = async (id, deletedBy = null) => {
     action: "DELETE",
     entityType: "Order",
     entityId: order._id,
-    changes: null,
+    changes: { customerName: order.customerName },
     performedBy: deletedBy,
   });
 

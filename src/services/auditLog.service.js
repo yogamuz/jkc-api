@@ -1,4 +1,6 @@
 const AuditLog = require("../models/auditlog.model");
+const Order = require("../models/order.model");
+const User = require("../models/user.model");
 const { PAGE_SIZE, getPageInfo } = require("../utils/pagination");
 
 const diffFields = (before = {}, after = {}, fields = []) => {
@@ -24,6 +26,12 @@ const getLogs = async (filters = {}, requestedPage) => {
   if (filters.entityType) query.entityType = filters.entityType;
   if (filters.entityId) query.entityId = filters.entityId;
   if (filters.performedBy) query.performedBy = filters.performedBy;
+  if (filters.actorRole) {
+    const actorQuery = { role: filters.actorRole };
+    if (filters.performedBy) actorQuery._id = filters.performedBy;
+    const actors = await User.find(actorQuery).select("_id").lean();
+    query.performedBy = { $in: actors.map((actor) => actor._id) };
+  }
   if (filters.dateFrom || filters.dateTo) {
     query.createdAt = {};
     if (filters.dateFrom) query.createdAt.$gte = new Date(filters.dateFrom);
@@ -35,7 +43,19 @@ const getLogs = async (filters = {}, requestedPage) => {
   if (requestedPage === undefined) return logs;
   const total = await AuditLog.countDocuments(query);
   const { page, totalPages, offset } = getPageInfo(requestedPage, total);
-  const data = await logs.skip(offset).limit(PAGE_SIZE);
+  const entries = await logs.skip(offset).limit(PAGE_SIZE).lean();
+  const orderIds = entries.filter((entry) => entry.entityType === "Order").map((entry) => entry.entityId);
+  const orders = orderIds.length
+    ? await Order.find({ _id: { $in: orderIds } }).select("customerName").lean()
+    : [];
+  const customerNames = new Map(orders.map((order) => [String(order._id), order.customerName]));
+  const data = entries.map((entry) => {
+    if (entry.entityType !== "Order") return entry;
+    const customerName = entry.changes?.customerName;
+    const entityName = (typeof customerName === "string" ? customerName : customerName?.to)
+      || customerNames.get(String(entry.entityId));
+    return entityName ? { ...entry, entityName } : entry;
+  });
   return { data, page, totalPages };
 };
 

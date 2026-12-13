@@ -9,10 +9,13 @@ const getAll = async (req, res, next) => {
         message: "Akses ditolak. Hanya owner yang bisa melihat history log.",
       });
 
-    const { entityType, entityId, performedBy, dateFrom, dateTo } = req.query;
+    const { entityType, entityId, performedBy, actorRole, dateFrom, dateTo } = req.query;
+    if (actorRole !== undefined && actorRole !== "admin" && actorRole !== "owner") {
+      return res.status(400).json({ message: "Filter peran harus Admin atau Owner." });
+    }
     const page = req.query.page === undefined ? undefined : readPage(req.query.page);
     const data = await auditLogService.getLogs({
-      entityType, entityId, performedBy, dateFrom, dateTo,
+      entityType, entityId, performedBy, actorRole, dateFrom, dateTo,
     }, page);
     res.json(page === undefined ? { data } : data);
   } catch (err) {
