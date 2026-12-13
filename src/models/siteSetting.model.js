@@ -2,6 +2,11 @@ const mongoose = require("mongoose");
 const baseSchemaOptions = require("../config/schemaOptions");
 
 const LINK_TYPES = ["link", "pricelist", "wa"];
+const linkColorField = {
+  type: String,
+  default: "auto",
+  validate: (value) => /^(auto|yellow|cyan|pink|green|#[\da-f]{6})$/i.test(value),
+};
 const SOCIAL_PLATFORMS = [
   "instagram",
   "tiktok",
@@ -21,7 +26,11 @@ const linkSchema = new mongoose.Schema(
     type: { type: String, enum: LINK_TYPES, default: "link" },
     url: { type: String, trim: true, maxlength: 500, default: "" },
     subtext: { type: String, trim: true, maxlength: 120, default: "" },
+    iconUrl: { type: String, trim: true, maxlength: 500, default: "" },
+    accentColor: { ...linkColorField },
+    subtextColor: { ...linkColorField },
     isVisible: { type: Boolean, default: true },
+    isDisabled: { type: Boolean, default: false },
   },
   { _id: false },
 );

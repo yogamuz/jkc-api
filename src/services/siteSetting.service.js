@@ -3,6 +3,7 @@ const cloudinary = require("../config/cloudinary");
 const { logAction } = require("./auditLog.service");
 
 const LINK_TYPES = ["link", "pricelist", "wa"];
+const LINK_ACCENT_COLORS = ["yellow", "cyan", "pink", "green"];
 const SOCIAL_PLATFORMS = [
   "instagram",
   "tiktok",
@@ -31,6 +32,11 @@ const cleanUrl = (raw) => {
   return `https://${v}`.slice(0, 500);
 };
 
+const cleanLinkColor = (value) =>
+  LINK_ACCENT_COLORS.includes(value) || (typeof value === "string" && /^#[\da-f]{6}$/i.test(value))
+    ? value.toLowerCase()
+    : "auto";
+
 const cleanLinks = (links) =>
   (Array.isArray(links) ? links : [])
     .slice(0, MAX_LINKS)
@@ -46,10 +52,14 @@ const cleanLinks = (links) =>
               ? String(l?.url || "").trim().slice(0, 200)
               : "",
         subtext: String(l?.subtext || "").trim().slice(0, 120),
+        iconUrl: /^https:\/\//i.test(String(l?.iconUrl || "").trim()) ? cleanUrl(l.iconUrl) : "",
+        accentColor: cleanLinkColor(l?.accentColor),
+        subtextColor: cleanLinkColor(l?.subtextColor),
         isVisible: l?.isVisible !== false,
+        isDisabled: l?.isDisabled === true,
       };
     })
-    .filter((l) => l.label && (l.type !== "link" || l.url));
+    .filter((l) => l.label && (l.isDisabled || l.type !== "link" || l.url));
 
 const cleanRisingTiers = (items, currentItems = []) =>
   (Array.isArray(items) ? items : [])
@@ -184,4 +194,18 @@ const setAvatar = async (file, userId) => {
   return doc;
 };
 
-module.exports = { getSettings, updateSettings, setAvatar };
+const uploadLinkIcon = async (file) => {
+  if (!file) throw fail("File ikon wajib diupload.", 400);
+
+  const result = await new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: "jokicalm/site/link-icons", resource_type: "image" },
+      (error, image) => (error ? reject(error) : resolve(image)),
+    );
+    stream.end(file.buffer);
+  });
+
+  return result.secure_url;
+};
+
+module.exports = { getSettings, updateSettings, setAvatar, uploadLinkIcon };

@@ -75,4 +75,13 @@ const uploadAvatar = async (req, res, next) => {
   }
 };
 
-module.exports = { getPublic, getSettings, updateSettings, uploadAvatar };
+const uploadLinkIcon = async (req, res, next) => {
+  try {
+    const iconUrl = await siteSetting.uploadLinkIcon(req.file);
+    res.json({ iconUrl });
+  } catch (err) {
+    next(err);
+  }
+};
+
+module.exports = { getPublic, getSettings, updateSettings, uploadAvatar, uploadLinkIcon };
