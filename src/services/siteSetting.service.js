@@ -124,7 +124,20 @@ const updateSettings = async (body = {}, userId) => {
     doc.profileName = name;
   }
   if (body.profileBio !== undefined) doc.profileBio = String(body.profileBio);
-  if (body.links !== undefined) doc.links = cleanLinks(body.links);
+  if (body.linkUpdate !== undefined) {
+    const { index, previous, link } = body.linkUpdate || {};
+    const [clean] = cleanLinks([link]);
+    if (!clean) throw fail("Isi teks tombol dan URL yang valid untuk link aktif.", 400);
+    if (index === null) {
+      if (doc.links.length >= MAX_LINKS) throw fail("Maksimal 20 tombol.", 400);
+      doc.links.push(clean);
+    } else {
+      if (!Number.isInteger(index) || index < 0 || index >= doc.links.length ||
+          !previous || JSON.stringify(cleanLinks([doc.links[index]])) !== JSON.stringify(cleanLinks([previous])))
+        throw fail("Link telah berubah. Muat ulang halaman sebelum menyimpan.", 409);
+      doc.links[index] = clean;
+    }
+  } else if (body.links !== undefined) doc.links = cleanLinks(body.links);
   if (body.socialIcons !== undefined)
     doc.socialIcons = cleanSocialIcons(body.socialIcons);
   if (body.risingTiers !== undefined)
