@@ -51,7 +51,14 @@ const updateSeason = async (id, data, performedBy = null) => {
 
   const before = season.toObject();
 
-  const allowed = ["label", "isActive", "adminFee", "startDate", "endDate"];
+  if (data.name !== undefined) {
+    const name = String(data.name).trim().toUpperCase();
+    if (!name) throw new Error("Nama season wajib diisi.");
+    const exists = await Season.findOne({ name, _id: { $ne: season._id } });
+    if (exists) throw new Error(`Season "${name}" sudah ada.`);
+  }
+
+  const allowed = ["name", "label", "isActive", "adminFee", "startDate", "endDate"];
   allowed.forEach((key) => {
     if (data[key] !== undefined) season[key] = data[key];
   });
