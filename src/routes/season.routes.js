@@ -8,6 +8,7 @@ const {
   addColumn,
   removeColumn,
   updateRates,
+  syncAdminFee,
   getPublicRates,
   getWorkerRates,
 } = require("../controllers/season.controller");
@@ -33,5 +34,6 @@ router.delete("/:id/columns/:key", requireRole("owner"), removeColumn);
 
 // ── Rate Config ───────────────────────────────────────────
 router.put("/:id/rates", requireRole("owner"), updateRates);
+router.post("/:id/sync-admin-fee", requireRole("owner"), syncAdminFee);
 
 module.exports = router;

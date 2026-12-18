@@ -1,4 +1,5 @@
 const seasonService = require("../services/season.service");
+const adminFeeSync = require("../services/adminFeeSync.service");
 const siteSetting = require("../services/siteSetting.service");
 const { validateCreateSeason, validateAddColumn } = require("../validation/season.validation");
 
@@ -137,4 +138,14 @@ const updateRates = async (req, res, next) => {
   }
 };
 
-module.exports = { getAll, getOne, create, update, remove, addColumn, removeColumn, updateRates, getPublicRates, getWorkerRates };
+// POST /api/seasons/:id/sync-admin-fee
+const syncAdminFee = async (req, res, next) => {
+  try {
+    const result = await adminFeeSync.syncAdminFee(req.params.id, req.user.id);
+    res.json({ message: "Fee admin berhasil diterapkan ke order lama.", data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+module.exports = { syncAdminFee, getAll, getOne, create, update, remove, addColumn, removeColumn, updateRates, getPublicRates, getWorkerRates };
