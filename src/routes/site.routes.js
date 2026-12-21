@@ -7,6 +7,7 @@ const {
   uploadLinkIcon,
   trackLinkClick,
   getLinkClicks,
+  resetLinkClicks,
 } = require("../controllers/site.controller");
 const { protect, requireRole } = require("../middlewares/auth.middleware");
 const upload = require("../config/multer");
@@ -34,6 +35,7 @@ router.post(
   trackLinkClick,
 );
 router.get("/link-clicks", protect, requireRole("owner"), getLinkClicks);
+router.delete("/link-clicks", protect, requireRole("owner"), resetLinkClicks);
 
 // ── Public (tanpa login) — untuk halaman link & halaman harga customer ────
 router.get("/public", getPublic);

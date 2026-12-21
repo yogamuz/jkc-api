@@ -22,4 +22,7 @@ const getDailyClicks = async (days) => {
   return { from, to: wibDay(), rows };
 };
 
-module.exports = { recordClick, getDailyClicks };
+// Hapus semua data klik (dipakai tombol RESET owner). Mengembalikan jumlah dokumen yang dihapus.
+const resetClicks = async () => (await LinkClick.deleteMany({})).deletedCount;
+
+module.exports = { recordClick, getDailyClicks, resetClicks };

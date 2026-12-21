@@ -122,4 +122,14 @@ const getLinkClicks = async (req, res, next) => {
   }
 };
 
-module.exports = { getPublic, getSettings, updateSettings, uploadAvatar, uploadLinkIcon, trackLinkClick, getLinkClicks };
+// DELETE /api/site/link-clicks  (owner) — reset semua data klik
+const resetLinkClicks = async (req, res, next) => {
+  try {
+    const deleted = await linkClicks.resetClicks();
+    res.json({ message: "Data klik berhasil direset.", deleted });
+  } catch (err) {
+    next(err);
+  }
+};
+
+module.exports = { getPublic, getSettings, updateSettings, uploadAvatar, uploadLinkIcon, trackLinkClick, getLinkClicks, resetLinkClicks };
