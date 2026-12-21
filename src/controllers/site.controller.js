@@ -64,6 +64,7 @@ const getSettings = async (req, res, next) => {
 const updateSettings = async (req, res, next) => {
   try {
     const doc = await siteSetting.updateSettings(req.body, req.user.id);
+    publicSiteCache.clear(); // perubahan langsung terlihat di halaman publik (instance ini)
     res.json({ message: "Pengaturan berhasil disimpan.", data: doc });
   } catch (err) {
     next(err);
@@ -74,6 +75,7 @@ const updateSettings = async (req, res, next) => {
 const uploadAvatar = async (req, res, next) => {
   try {
     const doc = await siteSetting.setAvatar(req.file, req.user.id);
+    publicSiteCache.clear();
     res.json({ message: "Avatar berhasil diupload.", data: doc });
   } catch (err) {
     next(err);
