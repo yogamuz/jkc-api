@@ -82,6 +82,8 @@ const siteSettingSchema = new mongoose.Schema(
       maxlength: [60, "Judul maksimal 60 karakter."],
       default: "TOP SPENDER",
     },
+    // Harga donate VIP per 1 match (Rp), diatur dari halaman VIP
+    vipMatchPrice: { type: Number, min: 1, default: 5000 },
     // â”€â”€ Halaman link (jokicalm.store) â”€â”€
     profileName: {
       type: String,
