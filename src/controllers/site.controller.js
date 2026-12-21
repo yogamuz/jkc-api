@@ -2,6 +2,7 @@ const siteSetting = require("../services/siteSetting.service");
 const spenders = require("../services/spender.service");
 const seasonService = require("../services/season.service");
 const { createTtlCache } = require("../utils/ttlCache");
+const linkClicks = require("../services/linkClick.service");
 
 // Data halaman publik di-cache 30 detik per instance server
 const publicSiteCache = createTtlCache(30 * 1000);
@@ -88,4 +89,37 @@ const uploadLinkIcon = async (req, res, next) => {
   }
 };
 
-module.exports = { getPublic, getSettings, updateSettings, uploadAvatar, uploadLinkIcon };
+// POST /api/site/public/link-click  (publik, dikirim via sendBeacon -> body text/plain berisi JSON)
+const trackLinkClick = async (req, res, next) => {
+  try {
+    let label = req.body?.label;
+    if (typeof req.body === "string") {
+      try { label = JSON.parse(req.body).label; } catch { label = null; }
+    }
+    if (typeof label !== "string" || !label.trim() || label.length > 60)
+      return res.status(400).json({ message: "Label tidak valid." });
+
+    // Hanya catat tombol yang memang tampil di halaman link (pakai data cache, tanpa query tambahan)
+    const site = await publicSiteCache("link", () => loadPublicSite(true));
+    if (!site.links.some((l) => l.label === label && !l.isDisabled))
+      return res.status(400).json({ message: "Tombol tidak ditemukan." });
+
+    await linkClicks.recordClick(label);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+};
+
+// GET /api/site/link-clicks?days=366  (owner)
+const getLinkClicks = async (req, res, next) => {
+  try {
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 366, 1), 731);
+    res.set("Cache-Control", "no-store");
+    res.json({ data: await linkClicks.getDailyClicks(days) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+module.exports = { getPublic, getSettings, updateSettings, uploadAvatar, uploadLinkIcon, trackLinkClick, getLinkClicks };

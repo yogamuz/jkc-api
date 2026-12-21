@@ -4,8 +4,6 @@ const { getRateByDate, calculateWorkerSalary } = require("./season.service");
 const { logAction, diffFields } = require("./auditLog.service");
 const { PAGE_SIZE, getPageInfo } = require("../utils/pagination");
 
-const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
-
 // "2026-11-02" -> awal/akhir hari WIB. Selain format itu, parse biasa.
 const parseBoundary = (val, endOfDay = false) =>
   /^\d{4}-\d{2}-\d{2}$/.test(val)
@@ -423,45 +421,6 @@ const markWorkerPaid = async (
 };
 
 /**
- * Mark fee admin (bukan job salary) sebagai PAID / UNPAID
- */
-const markAdminFeePaid = async (
-  orderId,
-  workerName,
-  isPaid,
-  updatedBy = null,
-) => {
-  const order = await Order.findById(orderId);
-  if (!order) throw new Error("Order tidak ditemukan.");
-
-  const worker = order.workers.find((w) => w.name === workerName.toUpperCase());
-  if (!worker)
-    throw new Error(`Worker "${workerName}" tidak ditemukan di order ini.`);
-
-  order.$where = {
-    workers: { $elemMatch: {
-      name: worker.name,
-      adminIds: worker.adminIds.length ? worker.adminIds.slice() : { $in: [[], null] },
-    } },
-  };
-  worker.isAdminFeePaid = isPaid;
-  worker.adminFeePaidAt = isPaid ? new Date() : null;
-  if (updatedBy) order.updatedBy = updatedBy;
-
-  await order.save();
-
-  await logAction({
-    action: "UPDATE",
-    entityType: "Order",
-    entityId: order._id,
-    changes: { adminFeePaid: { workerName: worker.name, isPaid } },
-    performedBy: updatedBy || null,
-  });
-
-  return order;
-};
-
-/**
  * Hapus order
  */
 const deleteOrder = async (id, deletedBy = null) => {
@@ -601,11 +560,6 @@ const workerSalaryStages = [
   { $sort: { totalEarned: -1, _id: 1 } },
   { $project: { _id: 0, name: "$_id", totalEarned: 1, totalPaid: 1, totalUnpaid: 1, orderCount: 1 } },
 ];
-const getWorkerSalarySummary = (seasonId) => Order.aggregate([
-  { $match: { seasonId: new Order.base.Types.ObjectId(seasonId) } },
-  ...workerSalaryStages,
-]);
-
 let pendingDashboardSummary;
 
 const getDashboardSummary = () => {
@@ -835,81 +789,6 @@ const getAllWorkers = async (seasonId = null) => {
   }));
 };
 
-const getTodayRange = () => {
-  const wibNow = new Date(Date.now() + WIB_OFFSET_MS);
-  const start = new Date(
-    Date.UTC(
-      wibNow.getUTCFullYear(),
-      wibNow.getUTCMonth(),
-      wibNow.getUTCDate(),
-    ) - WIB_OFFSET_MS,
-  );
-  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
-  return { start, end };
-};
-
-/**
- * List semua "admin" (worker yang punya adminIds) beserta jumlah ID hari ini & total
- */
-const getAllAdmins = async (seasonId = null) => {
-  const { start, end } = getTodayRange();
-  const match = seasonId
-    ? { seasonId: new (require("mongoose").Types.ObjectId)(seasonId) }
-    : {};
-
-  const result = await Order.aggregate([
-    { $match: match },
-    { $unwind: "$workers" },
-    { $match: { "workers.adminIds.0": { $exists: true } } },
-    {
-      $project: {
-        name: "$workers.name",
-        idCount: { $size: "$workers.adminIds" },
-        adminFeeTotal: "$workers.adminFeeTotal",
-        isAdminFeePaid: "$workers.isAdminFeePaid",
-        createdAt: 1,
-      },
-    },
-    {
-      $group: {
-        _id: "$name",
-        totalIdInput: { $sum: "$idCount" },
-        todayIdInput: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $gte: ["$createdAt", start] },
-                  { $lte: ["$createdAt", end] },
-                ],
-              },
-              "$idCount",
-              0,
-            ],
-          },
-        },
-        totalEarned: { $sum: "$adminFeeTotal" },
-        totalPaid: {
-          $sum: { $cond: ["$isAdminFeePaid", "$adminFeeTotal", 0] },
-        },
-        totalUnpaid: {
-          $sum: { $cond: ["$isAdminFeePaid", 0, "$adminFeeTotal"] },
-        },
-      },
-    },
-    { $sort: { totalUnpaid: -1 } },
-  ]);
-
-  return result.map((a) => ({
-    name: a._id,
-    totalIdInput: a.totalIdInput,
-    todayIdInput: a.todayIdInput,
-    totalEarned: a.totalEarned,
-    totalPaid: a.totalPaid,
-    totalUnpaid: a.totalUnpaid,
-  }));
-};
-
 /**
  * Detail history ID admin per worker (across order)
  */
@@ -969,72 +848,6 @@ const getAdminDetail = async (adminName, seasonId = null, options) => {
   };
 };
 
-/**
- * Tambah ID admin ke 1 worker di 1 order, tanpa rebuild worker.
- * Dipakai bot Telegram. ID yang sudah ada dilewati (tidak dobel).
- */
-const addAdminIds = async (orderId, workerName, ids, meta = {}) => {
-  const order = await Order.findById(orderId);
-  if (!order) throw Object.assign(new Error("Order tidak ditemukan."), { statusCode: 404 });
-
-  const name = workerName.toUpperCase();
-  const worker = order.workers.find((w) => w.name === name);
-  if (!worker)
-    throw Object.assign(new Error("Worker tidak ditugaskan pada order ini."), { statusCode: 404 });
-
-  const season = await Season.findById(order.seasonId);
-  const feePerId = season?.adminFee || 0;
-
-  const existing = new Set(worker.adminIds.map(String));
-  const fresh = [];
-  const duplicates = [];
-  ids
-    .map((i) => String(i).trim())
-    .filter(Boolean)
-    .forEach((id) => {
-      if (existing.has(id) || fresh.includes(id)) duplicates.push(id);
-      else fresh.push(id);
-    });
-
-  if (fresh.length === 0) {
-    return {
-      order,
-      added: 0,
-      duplicates,
-      total: worker.adminIds.length,
-      feeTotal: worker.adminFeeTotal,
-    };
-  }
-
-  worker.adminIds = [...worker.adminIds, ...fresh];
-  worker.adminFeeTotal = worker.adminIds.length * feePerId;
-  worker.salary = worker.jobSalary + worker.adminFeeTotal;
-  // fee yang baru nambah belum dibayar
-  worker.isAdminFeePaid = false;
-  worker.adminFeePaidAt = null;
-
-  order.totalWorkerSalary = order.workers.reduce((s, w) => s + w.salary, 0);
-  order.profit = order.price - order.totalWorkerSalary;
-  await order.save();
-
-  await logAction({
-    action: "UPDATE",
-    entityType: "Order",
-    entityId: order._id,
-    changes: {
-      adminIdsAdded: { workerName: name, ids: fresh, via: "telegram", ...meta },
-    },
-    performedBy: null,
-  });
-
-  return {
-    order,
-    added: fresh.length,
-    duplicates,
-    total: worker.adminIds.length,
-    feeTotal: worker.adminFeeTotal,
-  };
-};
 
 /**
  * Worker ambil job lewat balasan "take" di Telegram.
@@ -1235,21 +1048,17 @@ module.exports = {
   createOrder,
   updateOrder,
   markWorkerPaid,
-  markAdminFeePaid,
   deleteOrder,
   getSeasonSummary,
   getOrderTrend,
   getSeasonAnalytics,
-  getWorkerSalarySummary,
   getWorkerDetail,
   getAllWorkers,
   getDashboardSummary,
-  getAllAdmins,
   getAdminDetail,
   getAdminInputHistory,
   markAdminInputFeePaid,
   markAdminInputFeesPaid,
-  addAdminIds,
   takeJob,
   dropJob,
 };

@@ -266,33 +266,6 @@ const markPaid = async (req, res, next) => {
   }
 };
 
-// PATCH /api/orders/:id/workers/:workerName/admin-paid
-const markAdminFeePaid = async (req, res, next) => {
-  try {
-    const { isPaid } = req.body;
-    if (typeof isPaid !== "boolean")
-      return res
-        .status(400)
-        .json({ message: "isPaid harus boolean (true/false)." });
-
-    const order = await orderService.markAdminFeePaid(
-      req.params.id,
-      req.params.workerName,
-      isPaid,
-      req.user.id,
-    );
-    res.json({
-      message: `Fee admin berhasil di-mark sebagai ${isPaid ? "PAID" : "UNPAID"}.`,
-      data: maskProfit(order, req.user),
-    });
-  } catch (err) {
-    if (["VersionError", "DocumentNotFoundError"].includes(err.name)) {
-      return res.status(409).json({ message: "Data ID berubah. Muat ulang sebelum mengubah status pembayaran." });
-    }
-    next(err);
-  }
-};
-
 // GET /api/orders/summary?seasonId=xxx
 const summary = async (req, res, next) => {
   try {
@@ -315,21 +288,6 @@ const summary = async (req, res, next) => {
   }
 };
 
-// GET /api/orders/workers/summary?seasonId=xxx
-const workerSummary = async (req, res, next) => {
-  try {
-    const { seasonId } = req.query;
-    if (!seasonId)
-      return res
-        .status(400)
-        .json({ message: "seasonId wajib diisi di query." });
-
-    const data = await orderService.getWorkerSalarySummary(seasonId);
-    res.json({ data });
-  } catch (err) {
-    next(err);
-  }
-};
 // GET /api/dashboard/summary
 const dashboardSummary = async (req, res, next) => {
   try {
@@ -376,33 +334,6 @@ const getWorkerDetail = async (req, res, next) => {
   }
 };
 
-// GET /api/admins?seasonId=xxx (opsional)
-const getAllAdmins = async (req, res, next) => {
-  try {
-    const { seasonId } = req.query;
-    const data = await orderService.getAllAdmins(seasonId || null);
-    res.json({ data });
-  } catch (err) {
-    next(err);
-  }
-};
-
-// GET /api/admins/:name?seasonId=xxx (opsional)
-const getAdminDetail = async (req, res, next) => {
-  try {
-    const { page } = req.query;
-    const { seasonId } = req.query;
-    const data = await orderService.getAdminDetail(
-      req.params.name,
-      seasonId || null,
-      page === undefined ? undefined : { page: readPage(page) },
-    );
-    res.json({ data });
-  } catch (err) {
-    next(err);
-  }
-};
-
 // POST /api/orders/:id/notify-telegram
 const notifyTelegram = async (req, res, next) => {
   try {
@@ -423,13 +354,9 @@ module.exports = {
   update,
   remove,
   markPaid,
-  markAdminFeePaid,
   summary,
-  workerSummary,
   getWorkerDetail,
   getAllWorkers,
-  getAllAdmins,
-  getAdminDetail,
   dashboardSummary,
   notifyTelegram,
 };
