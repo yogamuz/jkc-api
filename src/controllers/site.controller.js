@@ -1,6 +1,10 @@
 const siteSetting = require("../services/siteSetting.service");
 const spenders = require("../services/spender.service");
 const seasonService = require("../services/season.service");
+const { createTtlCache } = require("../utils/ttlCache");
+
+// Data halaman publik di-cache 30 detik per instance server
+const publicSiteCache = createTtlCache(30 * 1000);
 
 const publicTiers = (tiers = []) =>
   tiers
@@ -38,7 +42,7 @@ const loadPublicSite = async (linkOnly) => {
 const getPublic = async (req, res, next) => {
   const linkOnly = req.query.view === "link";
   try {
-    const data = await loadPublicSite(linkOnly);
+    const data = await publicSiteCache(linkOnly ? "link" : "full", () => loadPublicSite(linkOnly));
     res.set("Cache-Control", "no-store");
     res.json({ data });
   } catch (err) {

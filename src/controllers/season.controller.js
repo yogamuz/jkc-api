@@ -2,6 +2,10 @@ const seasonService = require("../services/season.service");
 const adminFeeSync = require("../services/adminFeeSync.service");
 const siteSetting = require("../services/siteSetting.service");
 const { validateCreateSeason, validateAddColumn } = require("../validation/season.validation");
+const { createTtlCache } = require("../utils/ttlCache");
+
+// Rate publik di-cache 30 detik per instance server
+const publicRatesCache = createTtlCache(30 * 1000);
 
 // GET /api/seasons
 const getAll = async (req, res, next) => {
@@ -31,7 +35,8 @@ const getPublicRates = async (req, res, next) => {
       typeof req.query.season === "string" && req.query.season.trim()
         ? req.query.season.trim()
         : null;
-    const data = await seasonService.getPublicActiveRates(seasonName);
+    const data = await publicRatesCache((seasonName || "").toUpperCase(), () =>
+      seasonService.getPublicActiveRates(seasonName));
     if (!data)
       return res.status(404).json({
         message: seasonName

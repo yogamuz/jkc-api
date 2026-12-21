@@ -23,7 +23,7 @@ const { errorHandler } = require("./middlewares/error.middleware");
 const app = express();
 
 // ── Connect Database ──────────────────────────────────────
-connectDB();
+connectDB().catch(() => {}); // gagal di sini dicoba ulang oleh middleware /api di bawah
 
 // ── Global Middleware ─────────────────────────────────────
 app.use(helmet());
@@ -58,6 +58,12 @@ const publicReadLimiter = rateLimit({
   legacyHeaders: false,
 });
 app.use(["/api/site/public", "/api/seasons/public/rates"], publicReadLimiter);
+
+// Pastikan DB tersambung (coba ulang kalau koneksi awal gagal; instan kalau sudah connect)
+app.use("/api", (req, res, next) => {
+  if (req.path === "/health") return next();
+  connectDB().then(() => next(), next);
+});
 
 // ── Routes ────────────────────────────────────────────────
 app.use("/api/auth", authRoutes);
