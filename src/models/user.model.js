@@ -33,6 +33,8 @@ const userSchema = new mongoose.Schema(
       default: null,
     },
     sessionVersion: { type: Number, default: 0, select: false },
+    // Urutan menu sidebar pilihan user (berlaku di semua device); kosong = urutan default
+    navOrder: { type: [String], default: undefined },
     passwordChangedAt: {
       type: Date,
       default: null,

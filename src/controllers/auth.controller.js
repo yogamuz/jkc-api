@@ -58,7 +58,7 @@ const login = async (req, res, next) => {
     generateTokenAndSetCookie(res, payload);
     res.json({
       message: "Login berhasil.",
-      user: { id: user._id, username: user.username, role: user.role, avatar: user.avatar, lastLogin: user.lastLogin, workerId: user.workerId, workerAccess: user.workerAccess },
+      user: { id: user._id, username: user.username, role: user.role, avatar: user.avatar, lastLogin: user.lastLogin, workerId: user.workerId, workerAccess: user.workerAccess, navOrder: user.navOrder ?? null },
     });
   } catch (err) {
     next(err);
@@ -80,8 +80,29 @@ const getMe = async (req, res, next) => {
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ message: "User tidak ditemukan." });
     res.json({
-      user: { id: user._id, username: user.username, role: user.role, avatar: user.avatar, lastLogin: user.lastLogin, createdAt: user.createdAt, workerId: user.workerId, workerAccess: user.workerAccess },
+      user: { id: user._id, username: user.username, role: user.role, avatar: user.avatar, lastLogin: user.lastLogin, createdAt: user.createdAt, workerId: user.workerId, workerAccess: user.workerAccess, navOrder: user.navOrder ?? null },
     });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const NAV_KEY_RE = /^[a-zA-Z]{1,40}$/;
+
+// Simpan urutan menu sidebar milik user yang login; null = kembali ke urutan default
+const updateNavOrder = async (req, res, next) => {
+  try {
+    const { navOrder } = req.body;
+    const valid = navOrder === null || (
+      Array.isArray(navOrder) && navOrder.length <= 30 &&
+      navOrder.every((key) => typeof key === "string" && NAV_KEY_RE.test(key)) &&
+      new Set(navOrder).size === navOrder.length
+    );
+    if (!valid) return res.status(400).json({ message: "Urutan menu tidak valid." });
+    const update = navOrder === null ? { $unset: { navOrder: 1 } } : { $set: { navOrder } };
+    const user = await User.findByIdAndUpdate(req.user.id, update, { new: true });
+    if (!user) return res.status(404).json({ message: "User tidak ditemukan." });
+    res.json({ navOrder: user.navOrder ?? null });
   } catch (err) {
     next(err);
   }
@@ -267,4 +288,4 @@ const deleteUser = async (req, res, next) => {
   }
 };
 
-module.exports = { register, login, logout, getMe, changePassword, uploadAvatar, getUsers, createUser, updateUserAccess, resetUserPassword, revokeUserSessions, deleteUser };
+module.exports = { register, login, logout, getMe, updateNavOrder, changePassword, uploadAvatar, getUsers, createUser, updateUserAccess, resetUserPassword, revokeUserSessions, deleteUser };

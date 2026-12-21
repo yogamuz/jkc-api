@@ -1,7 +1,7 @@
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const {
-  register, login, logout, getMe, changePassword, uploadAvatar,
+  register, login, logout, getMe, updateNavOrder, changePassword, uploadAvatar,
   getUsers, createUser, updateUserAccess, resetUserPassword, revokeUserSessions, deleteUser,
 } = require("../controllers/auth.controller");
 const { protect, requireRole } = require("../middlewares/auth.middleware");
@@ -35,6 +35,7 @@ router.post("/login", loginLimiter, login);
 // ── Protected (semua role) ────────────────────────────────
 router.post("/logout", protect, logout);
 router.get("/me", protect, getMe);
+router.patch("/me/nav-order", protect, updateNavOrder);
 router.get("/me/activity/:section", protect, getActivity);
 router.patch("/change-password", protect, changePasswordLimiter, changePassword);
 router.patch("/avatar", protect, upload.single("avatar"), uploadAvatar);
