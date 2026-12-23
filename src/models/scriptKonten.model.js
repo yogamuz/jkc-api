@@ -8,6 +8,7 @@ const bubbleSchema = new mongoose.Schema(
     time: { type: String, required: true },
     text: { type: String, default: "" },
     replyTo: { type: String, default: "" },
+    replyPart: { type: Number, default: 0 }, // yang dikutip bubble ke berapa dari chat itu (0 = pertama)
     deletedAt: { type: Number }, // terisi = ada di riwayat hapus
   },
   { _id: false, id: false },

@@ -24,10 +24,11 @@ const clean = (body) => {
         isText(b.time, 5) && /^\d{2}:\d{2}$/.test(b.time) &&
         isText(b.text, 5000) &&
         isText(b.replyTo, 64) &&
+        (b.replyPart === undefined || (Number.isSafeInteger(b.replyPart) && b.replyPart >= 0)) && // script lama belum punya
         (b.deletedAt === undefined || Number.isSafeInteger(b.deletedAt));
       if (!valid) throw fail(`Chat ke-${i + 1} tidak valid.`, 400);
-      const { id, side, time, text, replyTo, deletedAt } = b;
-      return { id, side, time, text, replyTo, ...(deletedAt !== undefined && { deletedAt }) };
+      const { id, side, time, text, replyTo, replyPart = 0, deletedAt } = b;
+      return { id, side, time, text, replyTo, replyPart, ...(deletedAt !== undefined && { deletedAt }) };
     }),
   };
 };
