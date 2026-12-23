@@ -1,4 +1,5 @@
 const Season = require("../models/season.model");
+const Order = require("../models/order.model");
 const { logAction, diffFields } = require("./auditLog.service");
 
 const getAllSeasons = async () => {
@@ -12,7 +13,7 @@ const getSeasonById = async (id) => {
 };
 
 const createSeason = async (data, performedBy = null) => {
-  const { name, label, rates, extraColumns, adminFee, startDate, endDate } =
+  const { name, label, rates, extraColumns, adminFee, startDate, endDate, isActive } =
     data;
 
   const exists = await Season.findOne({ name: name.trim().toUpperCase() });
@@ -32,6 +33,7 @@ const createSeason = async (data, performedBy = null) => {
     adminFee: adminFee || 0,
     startDate: startDate || null,
     endDate: endDate || null,
+    isActive: isActive !== false, // tanpa nilai = aktif, seperti sebelumnya
   });
 
   await logAction({
@@ -284,6 +286,9 @@ const removeColumn = async (id, columnKey, performedBy = null) => {
 const deleteSeason = async (id, performedBy = null) => {
   const season = await Season.findById(id);
   if (!season) throw new Error("Season tidak ditemukan.");
+  // Order menunjuk ke season lewat seasonId; kalau season-nya dihapus, order jadi yatim
+  if (await Order.exists({ seasonId: season._id }))
+    throw Object.assign(new Error(`Season "${season.name}" masih punya order, tidak bisa dihapus.`), { statusCode: 409 });
 
   await logAction({
     action: "DELETE",

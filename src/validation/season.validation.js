@@ -5,10 +5,14 @@ const { COLUMN_TYPES } = require("../constants/joki.constants");
  */
 const validateCreateSeason = (body) => {
   const errors = [];
-  const { name, rates, extraColumns } = body;
+  const { name, rates, extraColumns, isActive } = body;
 
   if (!name || typeof name !== "string" || name.trim().length === 0) {
     errors.push("Nama season wajib diisi.");
+  }
+
+  if (isActive !== undefined && typeof isActive !== "boolean") {
+    errors.push("isActive harus boolean.");
   }
 
   // rates di sini adalah array rate awal (opsional saat create)
