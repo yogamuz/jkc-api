@@ -1,0 +1,28 @@
+const mongoose = require("mongoose");
+const baseSchemaOptions = require("../config/schemaOptions");
+
+const bubbleSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    side: { type: String, enum: ["in", "out"], required: true },
+    time: { type: String, required: true },
+    text: { type: String, default: "" },
+    replyTo: { type: String, default: "" },
+    deletedAt: { type: Number }, // terisi = ada di riwayat hapus
+  },
+  { _id: false, id: false },
+);
+
+// Satu script per akun: _id = id user, jadi tidak mungkin ada dua dokumen untuk akun yang sama.
+const scriptKontenSchema = new mongoose.Schema(
+  {
+    _id: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    contact: { type: String, default: "" },
+    bubbles: { type: [bubbleSchema], default: [] },
+    // Naik tiap simpan; dipakai menolak simpanan dari perangkat yang datanya sudah basi
+    version: { type: Number, required: true },
+  },
+  baseSchemaOptions,
+);
+
+module.exports = mongoose.model("ScriptKonten", scriptKontenSchema);

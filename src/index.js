@@ -45,6 +45,8 @@ app.use(
   })
 );
 
+// Script panjang + riwayat hapusnya bisa melewati batas bawaan 100kb
+app.use("/api/script-konten", express.json({ limit: "2mb" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -75,6 +77,7 @@ app.use("/api/worker-registry", require("./routes/workerRegistry.routes"));
 app.use("/api/site", require("./routes/site.routes"));
 app.use("/api/spenders", require("./routes/spender.routes"));
 app.use("/api/vips", require("./routes/vip.routes"));
+app.use("/api/script-konten", require("./routes/scriptKonten.routes"));
 
 // Telegram webhook (dipanggil Telegram saat tombol TAKE/DROP ditekan)
 let telegramBot = null;
