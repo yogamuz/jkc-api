@@ -13,7 +13,9 @@ const SOCIAL_PLATFORMS = [
   "facebook",
 ];
 const RISING_ICONS = ["merah", "emas", "ungu", "biru", "hijau", "coklat"];
-const MAX_RISING = 12;
+const PACKAGE_TIERS = ["GM", "EPIC", "LEGEND", "MAWI", "HONOR", "GLORY", "IMO"];
+const TERM_KEYS = ["rank", "gendong", "mabar", "classic", "rising", "montage"];
+const MAX_RISING = 20;
 const MAX_LINKS = 20;
 const MAX_SOCIALS = 8;
 
@@ -70,11 +72,13 @@ const cleanRisingTiers = (items, currentItems = []) =>
       const workerPrice = Math.round(Number(
         t?.workerPrice ?? currentItems.find((item) => item.name === name)?.workerPrice,
       ));
+      const tier = t?.tier ?? currentItems.find((item) => item.name === name)?.tier;
       return {
         name,
         price: Number.isFinite(price) && price > 0 ? price : 0,
         workerPrice: Number.isFinite(workerPrice) && workerPrice > 0 ? workerPrice : 0,
         icon: RISING_ICONS.includes(t?.icon) ? t.icon : "merah",
+        tier: PACKAGE_TIERS.includes(tier) ? tier : "",
         isVisible: t?.isVisible !== false,
       };
     })
@@ -148,6 +152,10 @@ const updateSettings = async (body = {}, userId) => {
     doc.montageTiers = cleanRisingTiers(body.montageTiers, doc.montageTiers);
   if (body.mabarTiers !== undefined)
     doc.mabarTiers = cleanRisingTiers(body.mabarTiers, doc.mabarTiers);
+  // Hanya kategori yang dikirim yang berubah
+  TERM_KEYS.forEach((k) => {
+    if (typeof body.terms?.[k] === "string") doc.set(`terms.${k}`, body.terms[k]);
+  });
   doc.updatedBy = userId;
   await doc.save();
 
@@ -161,6 +169,12 @@ const updateSettings = async (body = {}, userId) => {
     if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) {
       changes[k] = { from: before[k], to: after[k] };
     }
+  });
+
+  TERM_KEYS.forEach((k) => {
+    const from = before.terms?.[k] || "";
+    const to = after.terms?.[k] || "";
+    if (from !== to) changes[`terms_${k}`] = { from, to };
   });
 
   await logAction({

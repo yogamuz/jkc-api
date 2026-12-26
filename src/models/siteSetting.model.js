@@ -39,16 +39,22 @@ const linkSchema = new mongoose.Schema(
 // icon: kunci gambar piala di frontend (public/assets/rising/<icon>.webp)
 // price 0 = tampil "Belum tersedia"
 const RISING_ICONS = ["merah", "emas", "ungu", "biru", "hijau", "coklat"];
+// tier: diisi kalau paketnya memakai acuan rank (tampil seperti kartu Rank); kosong = paket biasa
+const PACKAGE_TIERS = ["GM", "EPIC", "LEGEND", "MAWI", "HONOR", "GLORY", "IMO"];
 const risingTierSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 40 },
     price: { type: Number, default: 0, min: 0 },
     workerPrice: { type: Number, default: 0, min: 0 },
     icon: { type: String, enum: RISING_ICONS, default: "merah" },
+    tier: { type: String, enum: ["", ...PACKAGE_TIERS], default: "" },
     isVisible: { type: Boolean, default: true },
   },
   { _id: false },
 );
+
+// Teks S&K di bawah kartu harga, satu per kategori pricelist
+const termsField = { type: String, trim: true, maxlength: [1000, "S&K maksimal 1000 karakter."], default: "" };
 
 // Ikon sosmed kecil di bawah bio.
 const socialIconSchema = new mongoose.Schema(
@@ -134,6 +140,14 @@ const siteSettingSchema = new mongoose.Schema(
     classicTiers: { type: [risingTierSchema], default: [] },
     montageTiers: { type: [risingTierSchema], default: [] },
     mabarTiers: { type: [risingTierSchema], default: [] },
+    terms: {
+      rank: { ...termsField },
+      gendong: { ...termsField },
+      mabar: { ...termsField },
+      classic: { ...termsField },
+      rising: { ...termsField },
+      montage: { ...termsField },
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

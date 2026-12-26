@@ -10,7 +10,7 @@ const publicSiteCache = createTtlCache(30 * 1000);
 const publicTiers = (tiers = []) =>
   tiers
     .filter((tier) => tier.isVisible !== false)
-    .map(({ name, price, icon, isVisible }) => ({ name, price, icon, isVisible }));
+    .map(({ name, price, icon, tier, isVisible }) => ({ name, price, icon, tier, isVisible }));
 
 const loadPublicSite = async (linkOnly) => {
   const [settings, activeSeason] = await Promise.all([
@@ -38,6 +38,7 @@ const loadPublicSite = async (linkOnly) => {
     classicTiers: publicTiers(s.classicTiers || []),
     montageTiers: publicTiers(s.montageTiers || []),
     mabarTiers: publicTiers(s.mabarTiers || []),
+    terms: s.terms || {},
   };
 };
 
