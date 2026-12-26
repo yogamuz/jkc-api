@@ -133,6 +133,7 @@ const siteSettingSchema = new mongoose.Schema(
     },
     classicTiers: { type: [risingTierSchema], default: [] },
     montageTiers: { type: [risingTierSchema], default: [] },
+    mabarTiers: { type: [risingTierSchema], default: [] },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

@@ -146,6 +146,8 @@ const updateSettings = async (body = {}, userId) => {
     doc.classicTiers = cleanRisingTiers(body.classicTiers, doc.classicTiers);
   if (body.montageTiers !== undefined)
     doc.montageTiers = cleanRisingTiers(body.montageTiers, doc.montageTiers);
+  if (body.mabarTiers !== undefined)
+    doc.mabarTiers = cleanRisingTiers(body.mabarTiers, doc.mabarTiers);
   doc.updatedBy = userId;
   await doc.save();
 
@@ -155,7 +157,7 @@ const updateSettings = async (body = {}, userId) => {
     waNumber: { from: before.waNumber, to: doc.waNumber },
     spenderTitle: { from: before.spenderTitle, to: doc.spenderTitle },
   };
-  ["profileName", "profileBio", "links", "socialIcons", "risingTiers", "classicTiers", "montageTiers"].forEach((k) => {
+  ["profileName", "profileBio", "links", "socialIcons", "risingTiers", "classicTiers", "montageTiers", "mabarTiers"].forEach((k) => {
     if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) {
       changes[k] = { from: before[k], to: after[k] };
     }

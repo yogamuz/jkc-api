@@ -63,6 +63,7 @@ const getWorkerRates = async (req, res, next) => {
     const packageRates = [
       ["CLASSIC", settings.classicTiers],
       ["MONTAGE", settings.montageTiers],
+      ["MABAR", settings.mabarTiers],
       ["RISING STAR", settings.risingTiers],
     ].flatMap(([category, tiers]) =>
       (tiers || [])

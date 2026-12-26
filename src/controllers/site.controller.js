@@ -37,6 +37,7 @@ const loadPublicSite = async (linkOnly) => {
     risingTiers: publicTiers(s.risingTiers || []),
     classicTiers: publicTiers(s.classicTiers || []),
     montageTiers: publicTiers(s.montageTiers || []),
+    mabarTiers: publicTiers(s.mabarTiers || []),
   };
 };
 
