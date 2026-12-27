@@ -20,6 +20,7 @@ const scriptKontenSchema = new mongoose.Schema(
     _id: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     contact: { type: String, default: "" },
     bubbles: { type: [bubbleSchema], default: [] },
+    usedContacts: { type: [String], default: [] }, // nama kontak yang PDF-nya pernah didownload, terbaru dulu
     // Naik tiap simpan; dipakai menolak simpanan dari perangkat yang datanya sudah basi
     version: { type: Number, required: true },
   },

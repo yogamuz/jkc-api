@@ -9,7 +9,7 @@ const get = async (req, res, next) => {
   }
 };
 
-// PUT /api/script-konten  { contact, bubbles, version }
+// PUT /api/script-konten  { contact, bubbles, usedContacts?, version }
 const save = async (req, res, next) => {
   try {
     const { version } = await scripts.saveScript(req.user.id, req.body);
