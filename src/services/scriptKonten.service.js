@@ -23,7 +23,7 @@ const clean = (body) => {
     bubbles: bubbles.map((b, i) => {
       const valid =
         isText(b?.id, 64) && b.id &&
-        ["in", "out"].includes(b.side) &&
+        ["in", "out", "mono"].includes(b.side) &&
         isText(b.time, 5) && /^\d{2}:\d{2}$/.test(b.time) &&
         isText(b.text, 5000) &&
         isText(b.replyTo, 64) &&

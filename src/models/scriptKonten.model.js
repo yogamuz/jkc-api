@@ -4,7 +4,7 @@ const baseSchemaOptions = require("../config/schemaOptions");
 const bubbleSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
-    side: { type: String, enum: ["in", "out"], required: true },
+    side: { type: String, enum: ["in", "out", "mono"], required: true }, // mono = monolog, di luar chat
     time: { type: String, required: true },
     text: { type: String, default: "" },
     replyTo: { type: String, default: "" },
