@@ -2,7 +2,7 @@ const SiteSetting = require("../models/siteSetting.model");
 const cloudinary = require("../config/cloudinary");
 const { logAction } = require("./auditLog.service");
 
-const LINK_TYPES = ["link", "pricelist", "wa"];
+const LINK_TYPES = ["link", "pricelist", "wa", "panel"];
 const LINK_ACCENT_COLORS = ["yellow", "cyan", "pink", "green"];
 const SOCIAL_PLATFORMS = [
   "instagram",
@@ -34,6 +34,10 @@ const cleanUrl = (raw) => {
   return `https://${v}`.slice(0, 500);
 };
 
+// Tombol "panel" boleh berisi beberapa URL donate, dipisah baris baru
+const cleanDonateUrls = (raw) =>
+  String(raw || "").split(/\s+/).map(cleanUrl).filter(Boolean).join("\n");
+
 const cleanLinkColor = (value) =>
   LINK_ACCENT_COLORS.includes(value) || (typeof value === "string" && /^#[\da-f]{6}$/i.test(value))
     ? value.toLowerCase()
@@ -50,10 +54,13 @@ const cleanLinks = (links) =>
         url:
           type === "link"
             ? cleanUrl(l?.url)
-            : type === "wa"
-              ? String(l?.url || "").trim().slice(0, 200)
-              : "",
+            : type === "panel"
+              ? cleanDonateUrls(l?.url)
+              : type === "wa"
+                ? String(l?.url || "").trim().slice(0, 200)
+                : "",
         subtext: String(l?.subtext || "").trim().slice(0, 120),
+        description: type === "panel" ? String(l?.description || "").trim().slice(0, 300) : "",
         iconUrl: /^https:\/\//i.test(String(l?.iconUrl || "").trim()) ? cleanUrl(l.iconUrl) : "",
         accentColor: cleanLinkColor(l?.accentColor),
         subtextColor: cleanLinkColor(l?.subtextColor),
@@ -61,7 +68,7 @@ const cleanLinks = (links) =>
         isDisabled: l?.isDisabled === true,
       };
     })
-    .filter((l) => l.label && (l.isDisabled || l.type !== "link" || l.url));
+    .filter((l) => l.label && (l.isDisabled || !["link", "panel"].includes(l.type) || l.url));
 
 const cleanRisingTiers = (items, currentItems = []) =>
   (Array.isArray(items) ? items : [])

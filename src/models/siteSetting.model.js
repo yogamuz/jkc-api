@@ -1,7 +1,7 @@
 const mongoose = require("mongoose");
 const baseSchemaOptions = require("../config/schemaOptions");
 
-const LINK_TYPES = ["link", "pricelist", "wa"];
+const LINK_TYPES = ["link", "pricelist", "wa", "panel"];
 const linkColorField = {
   type: String,
   default: "auto",
@@ -20,12 +20,14 @@ const SOCIAL_PLATFORMS = [
 // type "link"      : url = alamat tujuan
 // type "pricelist" : otomatis ke halaman list harga season aktif (url diabaikan)
 // type "wa"        : url = isi pesan WhatsApp, nomor diambil dari waNumber
+// type "panel"     : diklik terbuka di tempat, berisi description + tombol donate; url = satu alamat per baris
 const linkSchema = new mongoose.Schema(
   {
     label: { type: String, required: true, trim: true, maxlength: 60 },
     type: { type: String, enum: LINK_TYPES, default: "link" },
     url: { type: String, trim: true, maxlength: 500, default: "" },
     subtext: { type: String, trim: true, maxlength: 120, default: "" },
+    description: { type: String, trim: true, maxlength: 300, default: "" },
     iconUrl: { type: String, trim: true, maxlength: 500, default: "" },
     accentColor: { ...linkColorField },
     subtextColor: { ...linkColorField },
