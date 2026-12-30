@@ -28,6 +28,8 @@ const linkSchema = new mongoose.Schema(
     url: { type: String, trim: true, maxlength: 500, default: "" },
     subtext: { type: String, trim: true, maxlength: 120, default: "" },
     description: { type: String, trim: true, maxlength: 300, default: "" },
+    // Ikon per baris description (urutan sama dengan barisnya), "" = tanpa ikon
+    descriptionIcons: { type: [{ type: String, trim: true, maxlength: 500 }], default: [] },
     iconUrl: { type: String, trim: true, maxlength: 500, default: "" },
     accentColor: { ...linkColorField },
     subtextColor: { ...linkColorField },

@@ -43,6 +43,23 @@ const cleanLinkColor = (value) =>
     ? value.toLowerCase()
     : "auto";
 
+// Ikon upload (https) atau ikon bawaan di public/assets
+const cleanLineIcon = (raw) => {
+  const v = String(raw || "").trim();
+  return /^https:\/\//i.test(v) || /^\/assets\/[\w-]+\.(svg|webp|png)$/.test(v) ? v.slice(0, 500) : "";
+};
+
+// Baris kosong di awal ikut terpotong oleh trim, jadi ikonnya digeser supaya tetap sejajar
+const cleanDescription = (rawText, rawIcons) => {
+  const text = String(rawText || "");
+  const skipped = text.match(/^\s*/)[0].split("\n").length - 1;
+  const description = text.trim().slice(0, 300).trim();
+  const icons = description
+    ? description.split("\n").map((_, k) => cleanLineIcon(rawIcons?.[k + skipped]))
+    : [];
+  return { description, descriptionIcons: icons.some(Boolean) ? icons : [] };
+};
+
 const cleanLinks = (links) =>
   (Array.isArray(links) ? links : [])
     .slice(0, MAX_LINKS)
@@ -60,7 +77,7 @@ const cleanLinks = (links) =>
                 ? String(l?.url || "").trim().slice(0, 200)
                 : "",
         subtext: String(l?.subtext || "").trim().slice(0, 120),
-        description: type === "panel" ? String(l?.description || "").trim().slice(0, 300) : "",
+        ...cleanDescription(type === "panel" ? l?.description : "", l?.descriptionIcons),
         iconUrl: /^https:\/\//i.test(String(l?.iconUrl || "").trim()) ? cleanUrl(l.iconUrl) : "",
         accentColor: cleanLinkColor(l?.accentColor),
         subtextColor: cleanLinkColor(l?.subtextColor),
